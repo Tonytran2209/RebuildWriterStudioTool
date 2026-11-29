@@ -1151,6 +1151,8 @@ async function projectBatchState(article: any) {
 
 /** Outline replies size with the AI-chosen section count; leave room so long outlines finish. */
 const OUTLINE_MAX_TOKENS = 16000
+/** G1/G2 self-review (one check per Standards item) and the G1 fix. */
+const GATE_REVIEW_MAX_TOKENS = 12000
 
 /** True only when the reply is one JSON object that parses without repair (not cut off). */
 function isCompleteJsonObject(raw: string) {
@@ -2184,14 +2186,24 @@ async function runBatchArticle(
     const criteria = checklistReviewInstruction(standards, gateBrandContextDocs(files, runtimeConfig, step))
     const what = step === 2 ? "Article Spec and selected Core Idea (G1)" : "outline (G2)"
     const responses: any[] = []
+    // One check per Standards item over a long outline needs room; reasoning models also spend output tokens
+    // before answering. An empty or cut-off reply is asked once more with shorter reasons, never repaired or cached.
+    const reviewCall = (concise: boolean) => runBatchModel(article, step, [
+      `Act only as a strict reviewer of this ${what}. Do not rewrite it.`,
+      criteria.replace("Measurable numeric limits", "Items about later stages (for example draft prose when reviewing an outline) do not apply: skip them. Measurable numeric limits"),
+      `OUTPUT TO REVIEW: ${JSON.stringify(gateReviewOutput(article, step))}`,
+      'Return {"checks":[{"item","status","reason","location","fixable"}]} with one entry per applicable Standards item. location names the field or section ID. fixable is true only when editing the wording of the listed fields fixes it, without new facts.',
+      concise ? "Your previous reply was empty or cut off. Keep every reason under 25 words and every item under 12 words; return the complete JSON object." : "",
+    ].filter(Boolean).join("\n\n"), true, GATE_REVIEW_MAX_TOKENS, gateReviewJsonSchema, "recovery", { skipDocumentContext: true, modelTask: "review", requireCompleteJson: true })
     const review = async () => {
-      const response = await runBatchModel(article, step, [
-        `Act only as a strict reviewer of this ${what}. Do not rewrite it.`,
-        criteria.replace("Measurable numeric limits", "Items about later stages (for example draft prose when reviewing an outline) do not apply: skip them. Measurable numeric limits"),
-        `OUTPUT TO REVIEW: ${JSON.stringify(gateReviewOutput(article, step))}`,
-        'Return {"checks":[{"item","status","reason","location","fixable"}]} with one entry per applicable Standards item. location names the field or section ID. fixable is true only when editing the wording of the listed fields fixes it, without new facts.',
-      ].join("\n\n"), true, 3000, gateReviewJsonSchema, "recovery", { skipDocumentContext: true, modelTask: "review" })
+      let response = await reviewCall(false)
       responses.push(response)
+      if (!isCompleteJsonObject(response.content)) {
+        response = await reviewCall(true)
+        responses.push(response)
+      }
+      if (!isCompleteJsonObject(response.content))
+        throw new Error(`Self-review reply was empty or cut off twice at the ${GATE_REVIEW_MAX_TOKENS.toLocaleString("en-US")}-token limit. Choose another AI Review model or shorten the Standards file.`)
       const checks = (parseJsonObject(response.content)?.checks ?? []).filter((check: any) => check && ["pass", "warning", "fail"].includes(check.status)).map((check: any) => ({
         item: String(check.item ?? "").slice(0, 300), status: check.status, reason: String(check.reason ?? "").slice(0, 1000), location: String(check.location ?? "").slice(0, 200), fixable: Boolean(check.fixable),
       }))
@@ -2214,8 +2226,10 @@ async function runBatchArticle(
           `FAIL ITEMS: ${JSON.stringify(failures)}`,
           `CURRENT OUTPUT: ${JSON.stringify(gateReviewOutput(article, step))}`,
           criteria,
-        ].join("\n\n"), true, step === 2 ? 2500 : 5000, step === 2 ? specFixJsonSchema : outlineFixJsonSchema, "recovery")
+        ].join("\n\n"), true, step === 2 ? GATE_REVIEW_MAX_TOKENS : OUTLINE_MAX_TOKENS, step === 2 ? specFixJsonSchema : outlineFixJsonSchema, "recovery", { requireCompleteJson: true })
         responses.push(response)
+        // A cut-off fix is not applied; the reviewed output and its checks stay as they are.
+        if (!isCompleteJsonObject(response.content)) break
         const fix = parseJsonObject(response.content)
         const patch = step === 2 ? applySpecFix(article, fix) : (() => { const outline = applyOutlineFix(article, fix); return outline ? { outline } : null })()
         if (!patch) break

@@ -83,3 +83,12 @@ test('outline QC reads H4 headings in the draft and accepts H2 → H3 → H4', (
  const checks = outlineQualityChecks(article, '# T\n\n## Parent\n\nx\n\n### Child\n\nx\n\n#### Grandchild\n\nx');
  assert.ok(checks.every(check => check.status === 'pass'), JSON.stringify(checks));
 });
+test('G1/G2 self-review has room for one check per Standards item and never accepts a cut-off reply', () => {
+ const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+ const start = source.indexOf('const runGateSelfReview');
+ const body = source.slice(start, source.indexOf('const runCompetitorAnalysis', start) > start ? source.indexOf('const runCompetitorAnalysis', start) : start + 8000);
+ assert.match(source, /const GATE_REVIEW_MAX_TOKENS = 12000/);
+ assert.match(body, /GATE_REVIEW_MAX_TOKENS, gateReviewJsonSchema, "recovery", \{[^}]*requireCompleteJson: true/);
+ assert.doesNotMatch(body, /true, 3000, gateReviewJsonSchema/);
+ assert.match(body, /if \(!isCompleteJsonObject\(response\.content\)\) break/);
+});
