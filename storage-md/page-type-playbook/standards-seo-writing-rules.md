@@ -26,7 +26,7 @@
 
 ## 2. Heading (H1–H3)
 
-Bài chỉ có H1, H2 và H3, **không có H4**. Nội dung trong một section là văn xuôi, bảng và bullet, không chứa heading.
+Bài có một H1; dưới đó dùng H2, H3 và H4 tuỳ nội dung cần, không nhảy cấp (H3 nằm dưới H2, H4 nằm dưới H3). AI tự quyết số mục và độ sâu. Nội dung trong một section là văn xuôi, bảng và bullet, không chứa heading.
 
 | Mã | Mức | Luật |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Bài chỉ có H1, H2 và H3, **không có H4**. Nội dung trong một section 
 | `R-H3` | MUST | Không nhảy cấp: H3 luôn nằm dưới một H2. |
 | `R-H4` | MUST | Các H3 anh em (cùng một H2 cha) cùng loại (cùng là item, lý do hoặc câu hỏi) và cùng cấu trúc ngữ pháp. |
 | `R-H5` | MUST | H2 hứa một con số ("7 Things…", "10 Differences…") thì có đúng chừng đó H3, đánh số `1.`…`N.`. Con số trong H1 khớp số item thật. |
-| `R-H6` | MUST | Khối con bên trong một H3 (proof, case study) dùng bullet có nhãn `- **Label:** …` hoặc nhãn in đậm đầu đoạn (`**Overview:**`). MUST NOT tạo H4. |
+| `R-H6` | MUST | Khối con bên trong một H3 (proof, case study) dùng bullet có nhãn `- **Label:** …` hoặc nhãn in đậm đầu đoạn (`**Overview:**`), trừ khi khối đó đủ lớn để thành một H4 riêng. |
 | `R-H7` | MUST NOT | Dùng một dòng in đậm đứng riêng làm heading giả (ví dụ `**1. Is 2D easier…?**` thay cho H3 FAQ). Nhãn in đậm đầu bullet hoặc đầu đoạn theo `R-H6` thì được phép. |
 | `R-H8` | MUST | H2 nào có H3 con thì có 1–3 câu dẫn trước H3 đầu tiên. Không có heading nào để trống. |
 | `R-H9` | SHOULD | Thường có 6–12 H2, ít nhất 2 H2 chứa keyword chính hoặc biến thể. Chỉ là tín hiệu tham khảo. |
@@ -153,7 +153,7 @@ Số từ mục tiêu đi kèm từng bài. Phân bổ theo dạng bài:
 
 ## 11. Danh sách tự duyệt (outline và draft)
 
-- `R-H1` `R-H3` `R-H4` `R-H5` `R-H6` `R-H7` `R-H12`: thứ bậc heading đúng, không H4, không có section kết bài trong outline
+- `R-H1` `R-H3` `R-H4` `R-H5` `R-H6` `R-H7` `R-H12`: thứ bậc heading đúng, không nhảy cấp, không có section kết bài trong outline
 - `R-L1`–`R-L4`: lede in đậm trả lời ngay, có roadmap, có disclosure (T2/T4)
 - `R-M1`–`R-M4`: H1, meta đúng; năm đồng bộ
 - `R-P3` `R-P4`: bảng có câu diễn giải; item dùng chung micro-template

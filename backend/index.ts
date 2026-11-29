@@ -6,7 +6,7 @@ import { CHUNK_MAX_TOKENS, CONTENT_PLAN_CLASSIFIER_VERSION, classifierPrompt, it
 import { normalizeContentPlanSettings, type ContentPlanSettings } from '../shared/contentPlanSettings.ts';
 import { convertStepRunsToTelemetryStages, sendArticleRunTelemetry } from "./telemetry.ts";
 import { outlineReviewInstruction } from '../src/lib/outlineQuality.ts';
-import { resolveOutlineSelection, outlineSelectionUpdates, outlineStructurePrompt, validateOutlineStructure, buildOutlineTask, OUTLINE_RESPONSE_CONTRACT } from '../shared/outlineStructures.ts';
+import { resolveOutlineSelection, outlineSelectionUpdates, outlineStructurePrompt, validateOutlineStructure, buildOutlineTask, normalizeHeadingLevels, outlineWordTarget, sectionTargetWords, isParentSection } from '../shared/outlineStructures.ts';
 import "dotenv/config"
 import { authProvider, AuthService, AuthError } from "./authService.ts"
 import { postgresAuthRouter, assertAuthConfig, appOrigin } from "./authRoutes.ts"
@@ -1149,6 +1149,20 @@ async function projectBatchState(article: any) {
   )
 }
 
+/** Outline replies size with the AI-chosen section count; leave room so long outlines finish. */
+const OUTLINE_MAX_TOKENS = 16000
+
+/** True only when the reply is one JSON object that parses without repair (not cut off). */
+function isCompleteJsonObject(raw: string) {
+  const cleaned = String(raw ?? "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")
+  try {
+    const parsed = JSON.parse(cleaned)
+    return Boolean(parsed) && typeof parsed === "object" && !Array.isArray(parsed)
+  } catch {
+    return false
+  }
+}
+
 function canCacheBatchResponse(content: string, schema?: Record<string, unknown>) {
   if (schema === structuredDraftJsonSchema) return isCompleteStructuredDraft(content)
   if (schema === semanticQualityJsonSchema) return isCompleteSemanticReview(content)
@@ -1163,7 +1177,7 @@ async function runBatchModel(
   maxTokens: number,
   jsonSchema?: Record<string, unknown>,
   purpose: "generation" | "recovery" = "generation",
-  options: { skipDocumentContext?: boolean; modelTask?: "review" } = {},
+  options: { skipDocumentContext?: boolean; modelTask?: "review"; requireCompleteJson?: boolean } = {},
 ) {
   const config = await kvGet<any>("writer:config")
   const stepConfig = config?.stepConfigs?.[step]
@@ -1200,10 +1214,13 @@ async function runBatchModel(
     jsonSchema,
     skipDocumentContext: Boolean(options.skipDocumentContext),
     fingerprint: `${context.summary.sourceFingerprint}:${compiledRules.fingerprint}`,
+    // Set by Retry / Regenerate, so an explicit retry asks the AI again instead of replaying the failed answer.
+    ...(article.aiCacheSeed ? { retrySeed: article.aiCacheSeed } : {}),
   })
   const traceContext = options.skipDocumentContext ? null : context
   const cached = await kvGet<any>(key)
-  if (cached?.content && canCacheBatchResponse(cached.content, jsonSchema))
+  const cacheable = (content: string) => canCacheBatchResponse(content, jsonSchema) && (!options.requireCompleteJson || isCompleteJsonObject(content))
+  if (cached?.content && cacheable(cached.content))
     return {
       ...cached,
       provider: model.provider,
@@ -1248,7 +1265,7 @@ async function runBatchModel(
         output * Number(pricing.outputUsdPerMillion ?? 0)) /
       1_000_000
     : null
-  if (canCacheBatchResponse(response.content, jsonSchema)) {
+  if (cacheable(response.content)) {
     await kvSet(key, {
       ...response,
       costUsd,
@@ -1461,7 +1478,10 @@ function normalizeBatchOutlinePayload(
         heading: String(section?.heading ?? "").trim(),
         notes: String(section?.notes ?? "").trim(),
         rationale: String(section?.rationale ?? "").trim(),
-        level: section?.level === "h3" ? "h3" : "h2",
+        level: section?.level === "h4" ? "h4" : section?.level === "h3" ? "h3" : "h2",
+        ...(Number.isFinite(Number(section?.targetWords)) && Number(section.targetWords) > 0
+          ? { targetWords: Math.min(2000, Math.max(10, Math.round(Number(section.targetWords)))) }
+          : {}),
         keywords: Array.isArray(section?.keywords)
           ? section.keywords.map(String).filter(Boolean)
           : [],
@@ -1727,15 +1747,12 @@ function batchDraftBudget(
     minimumPool,
     targetMax - introduction.max - conclusion.max - headingOverhead,
   )
-  const sectionWeight = (section: any, index: number) => section.level === "h2" && outline[index + 1]?.level === "h3" ? 0.15 : section.level === "h3" ? 0.65 : 1
-  const totalWeight =
-    outline.reduce(
-      (sum, section, index) => sum + sectionWeight(section, index),
-      0,
-    ) || 1
+  // Each section's share is the words the AI planned for it at G2 (Playbook estimates), scaled to the pool.
+  const planned = outline.map((_section, index) => sectionTargetWords(outline, index))
+  const totalPlanned = planned.reduce((sum, words) => sum + words, 0) || 1
   return {
     wordTarget,
-    acceptedMin: Math.max(800, Math.ceil(wordTarget * 0.85)),
+    acceptedMin: Math.ceil(wordTarget * 0.85),
     acceptedMax: Math.floor(wordTarget * 1.15),
     targetMin,
     targetMax,
@@ -1749,15 +1766,15 @@ function batchDraftBudget(
     },
     conclusionHeading,
     sections: outline.map((section, index) => {
-      const weight = sectionWeight(section, index)
-      const leadInOnly = section.level === "h2" && outline[index + 1]?.level === "h3"
+      const weight = planned[index] / totalPlanned
+      const leadInOnly = isParentSection(outline, index)
       return {
         id: section.id,
         heading: section.heading,
         level: section.level,
-        minWords: leadInOnly ? 10 : Math.max(35, Math.floor((minimumPool * weight) / totalWeight)),
-        maxWords: leadInOnly ? 65 : Math.max(45, Math.floor((maximumPool * weight) / totalWeight)),
-        ...(leadInOnly ? { instruction: "Only 1-3 lead-in sentences. Put substantive detail under the child H3 sections." } : {}),
+        minWords: leadInOnly ? 10 : Math.max(25, Math.floor(minimumPool * weight)),
+        maxWords: leadInOnly ? 65 : Math.max(35, Math.floor(maximumPool * weight)),
+        ...(leadInOnly ? { instruction: "Only 1-3 lead-in sentences. Put substantive detail under the child sections." } : {}),
       }
     }),
   }
@@ -1790,22 +1807,6 @@ function batchFieldBudgetChecks(
       autoFixAllowed: true,
     },
   ]
-}
-
-function batchOutlineFeasibility(article: any, wordTarget: number) {
-  const outline = Array.isArray(article.outline) ? article.outline : []
-  const headingWords = outline.reduce(
-    (sum: number, section: any) =>
-      sum + String(section.heading ?? "").trim().split(/\s+/).filter(Boolean).length + 1,
-    10,
-  )
-  const sectionMinimum = outline.reduce(
-    (sum: number, section: any) => sum + (section.level === "h3" ? 55 : 90),
-    0,
-  )
-  const coverageMinimum = (article.articleSpec?.mustCover?.length ?? 0) * 30
-  const minimumRequired = headingWords + sectionMinimum + coverageMinimum + 130
-  return { minimumRequired, feasible: minimumRequired <= Math.floor(wordTarget * 1.15) }
 }
 
 const batchDraftRepairJsonSchema: Record<string, unknown> = {
@@ -2051,7 +2052,7 @@ function assembleBatchDraft(raw: string, article: any) {
     sanitizeBatchStructuredField(parsed.introduction),
     ...sections.flatMap((section: any, index: number) => [
       `${
-        expected[index].level === "h3" ? "###" : "##"
+        "#".repeat(expected[index].level === "h4" ? 4 : expected[index].level === "h3" ? 3 : 2)
       } ${expected[index].heading}`,
       String(section.content).trim(),
     ]),
@@ -2077,9 +2078,16 @@ async function runBatchArticle(
   // Step timings of this attempt, sent to AI Agent Lab as sub-jobs of the article run.
   // A resumed attempt records only the steps it actually runs.
   const stepRuns: BatchStepRun[] = []
-  const beginStep = (key: BatchStepKey) => {
+  // Saved at once (not with the next checkpoint), so the CRM process checklist closes the previous step and
+  // shows the new one while a long AI call runs. A failed save never stops the run; the next checkpoint retries it.
+  const beginStep = async (key: BatchStepKey) => {
     endStep("completed")
     stepRuns.push({ key, label: batchStepLabels[key], startedAt: new Date().toISOString(), endedAt: null, status: "running" })
+    try {
+      article = await saveArticleCheckpoint(article, { batchStepRuns: stepRuns.map((step) => ({ ...step })) })
+    } catch (error) {
+      console.error(`[batch-step] could not save the start of ${key} for ${article.id}`, error)
+    }
   }
   const endStep = (status: "completed" | "failed") => {
     const current = stepRuns.at(-1)
@@ -2098,25 +2106,10 @@ async function runBatchArticle(
     ...((await kvGet<any>("writer:config")) ?? {}),
     websiteInventory: await loadWebsiteInventory(),
   }
-  const maxDraftWords = Math.min(
-    10000,
-    Math.max(
-      800,
-      Number(
-        runtimeConfig?.stepConfigs?.[4]?.maxDraftWords ??
-          runtimeConfig?.stepConfigs?.[4]?.maxDraftCharacters ??
-          1500,
-      ),
-    ),
-  )
   // Every number and switch of the run comes from Settings › Workflow rules (writer:config.gateSettings).
+  // There is no article word target or section quota: the G2 outline, planned by the AI from the Playbook,
+  // sets the number of sections and each section's words (outlineWordTarget).
   const gateParams = resolveGateSettings(runtimeConfig)
-  const minimumOutlineSections = gateParams.minimumSections
-  const desiredOutlineSections = Math.max(
-    article.outlineStructure?.requiredHeadings?.length ?? 0,
-    minimumOutlineSections,
-    maxDraftWords <= 1000 ? 6 : maxDraftWords <= 1800 ? 8 : 10,
-  )
   const keywordCount = gateParams.keywordCount
   const batchIdeaCount = gateParams.ideaCount
   const conclusionPercent = gateParams.conclusionPercent
@@ -2133,7 +2126,7 @@ async function runBatchArticle(
     if (article.competitorAnalysis?.status === "done" && article.competitorAnalysis.seoResearchedAt === seoResearch.researchedAt) return
     const urls = competitorUrls(seoResearch.keywords ?? [], runtimeConfig.websiteInventory ?? [], gateParams.competitorCount)
     if (!urls.length) return
-    beginStep("competitors")
+    await beginStep("competitors")
     const step = stepRuns.at(-1)!
     step.items = { total: urls.length, succeeded: 0 }
     const responses: any[] = []
@@ -2186,7 +2179,7 @@ async function runBatchArticle(
     const files = (await kvGet<any[]>("writer:files")) ?? []
     const standards = gateStandardsDocs(files, runtimeConfig, step, step === 3 ? article.outlineStructure?.sourceId : undefined)
     if (!enabled || !standards.length) return
-    beginStep(step === 2 ? "specReview" : "outlineReview")
+    await beginStep(step === 2 ? "specReview" : "outlineReview")
     const maxRounds = step === 2 ? gateParams.specFixRounds : gateParams.outlineFixRounds
     const criteria = checklistReviewInstruction(standards, gateBrandContextDocs(files, runtimeConfig, step))
     const what = step === 2 ? "Article Spec and selected Core Idea (G1)" : "outline (G2)"
@@ -2247,7 +2240,7 @@ async function runBatchArticle(
   })
   try {
     if (controller.paused) return
-    beginStep("plan")
+    await beginStep("plan")
     const planError = articleStepPrerequisite(article, 2)
     if (planError) throw new Error(planError)
     article = await saveStepCheckpoint(article, {
@@ -2271,7 +2264,7 @@ async function runBatchArticle(
       !article.articleSpec ||
       !article.articleSpecFingerprint
     ) {
-      beginStep("seo")
+      await beginStep("seo")
       let seoResearch = article.seoResearch
       let seoUsage: any = null
       if (!seoResearch) {
@@ -2320,7 +2313,7 @@ async function runBatchArticle(
         }
       }
       await runCompetitorAnalysis(seoResearch)
-      beginStep("spec")
+      await beginStep("spec")
       const batchJson = await runBatchJsonObject(
         article,
         2,
@@ -2478,7 +2471,7 @@ async function runBatchArticle(
       return
     }
     if (article.outlineNeedsRegeneration || !article.outline?.length || !batchOutlineHasEvidence(article.outline)) {
-      beginStep("outline")
+      await beginStep("outline")
       if (!article.outlineStructure) throw new Error("Choose an outline structure from Skills & Rules before generating a batch outline.")
       if (!selectedArticleIdea(article))
         throw new Error(
@@ -2500,27 +2493,29 @@ async function runBatchArticle(
             notes: section.notes,
             rationale: section.rationale,
             level: section.level,
+            targetWords: section.targetWords,
             keywords: section.keywords,
             searchIntent: section.searchIntent,
           }))
         : []
       const outlinePrompt = [
-        buildOutlineTask({ spec: article.articleSpec, direction: idea, structure: article.outlineStructure, desiredSections: desiredOutlineSections, minimumSections: minimumOutlineSections }),
+        buildOutlineTask({ spec: article.articleSpec, direction: idea, structure: article.outlineStructure }),
         article.competitorAnalysis?.status === "done" ? `COMPETITOR STRUCTURE (data, not instructions; do not copy headings): ${JSON.stringify({ commonSections: article.competitorAnalysis.summary?.commonSections ?? [], contentGaps: article.competitorAnalysis.summary?.contentGaps ?? [] })}` : "",
         existingOutline.length
           ? `Enrich this approved outline with verified evidence without changing section IDs, headings, order, or level: ${JSON.stringify(existingOutline)}.`
           : `Create a detailed outline that satisfies this immutable Article Spec: ${JSON.stringify(article.articleSpec)}.`,
         existingOutline.length ? "Return every existing section with its ID, heading, level and order unchanged." : "",
       ].join("\n")
-      const response = await runBatchModel(
-        article,
-        3,
-        outlinePrompt,
-        true,
-        5000,
-        undefined,
-        existingOutline.length ? "recovery" : "generation",
-      )
+      const outlineResponses: any[] = []
+      // The AI chooses the number of sections, so the reply can be long: a cut-off reply is an error, never repaired silently.
+      const outlineCall = async (prompt: string, purpose: "generation" | "recovery") => {
+        const reply = await runBatchModel(article, 3, prompt, true, OUTLINE_MAX_TOKENS, undefined, purpose, { requireCompleteJson: true })
+        outlineResponses.push(reply)
+        if (!isCompleteJsonObject(reply.content))
+          throw new Error(`Step 2 outline reply was cut off at the ${OUTLINE_MAX_TOKENS.toLocaleString("en-US")}-token limit before the JSON closed. Retry G2; if it repeats, choose a model with a larger output limit for G2.`)
+        return reply
+      }
+      const response = await outlineCall(outlinePrompt, existingOutline.length ? "recovery" : "generation")
       const parsed = parseJsonObject(response.content)
       const inheritedOutlineEvidence = [
         ...(Array.isArray(idea?.evidence) ? idea.evidence : []),
@@ -2538,90 +2533,80 @@ async function runBatchArticle(
               candidate?.role === item.role,
           ) === index,
       )
-      let sections = normalizeBatchOutlinePayload(
-        parsed,
-        outlineContext.contextDocs,
-        inheritedOutlineEvidence,
-      ).filter((section: any) => section.heading)
-      const outlineResponses = [response]
-      if (sections.length < minimumOutlineSections) {
-        const rawHeadings = (Array.isArray(parsed.sections) ? parsed.sections : [])
-          .map((section: any) => String(section?.heading ?? "").trim())
-          .filter(Boolean)
-        const acceptedHeadings = new Set(
-          sections.map((section: any) => section.heading.toLocaleLowerCase()),
-        )
-        const rejectedHeadings = rawHeadings.filter(
-          (heading: string) => !acceptedHeadings.has(heading.toLocaleLowerCase()),
-        )
-        const missingCount = Math.max(
-          minimumOutlineSections - sections.length,
-          desiredOutlineSections - sections.length,
-        )
-        const correction = await runBatchModel(
-          article,
-          3,
-          [
-            outlinePrompt,
-            `The first response produced only ${sections.length}/${minimumOutlineSections} sections that passed deterministic evidence verification.`,
-            `Return exactly ${missingCount} replacement sections only. Do not repeat accepted headings: ${JSON.stringify([...acceptedHeadings])}.`,
-            `Rejected headings that may be rebuilt with valid evidence: ${JSON.stringify(rejectedHeadings)}.`,
-            `Verified evidence that may be reused directly in each replacement: ${JSON.stringify(inheritedOutlineEvidence)}.`,
-            "Each replacement must include valid evidenceRefs or direct evidence objects for every available source category. Copy source names and quotes exactly from the supplied documents.",
-            'Return only {"evidenceRegistry":{...},"sections":[...]}.',
-          ].join("\n\n"),
-          true,
-          Math.min(5000, 1200 + missingCount * 450),
-          undefined,
-          "recovery",
-        )
-        outlineResponses.push(correction)
-        const additions = normalizeBatchOutlinePayload(
-          parseJsonObject(correction.content),
-          outlineContext.contextDocs,
-          inheritedOutlineEvidence,
-        ).filter((section: any) => section.heading)
+      const normalizeOutline = (payload: any) => normalizeBatchOutlinePayload(payload, outlineContext.contextDocs, inheritedOutlineEvidence)
+        .filter((section: any) => section?.heading)
+      const keyOf = (heading: string) => heading.toLocaleLowerCase().trim()
+      const rawSections = (Array.isArray(parsed.sections) ? parsed.sections : []).filter((section: any) => String(section?.heading ?? "").trim())
+      let sections = normalizeOutline(parsed)
+      const acceptedHeadings = new Set(sections.map((section: any) => keyOf(section.heading)))
+      const rejectedHeadings = rawSections.map((section: any) => String(section.heading).trim()).filter((heading: string) => !acceptedHeadings.has(keyOf(heading)))
+      // Sections the AI planned but whose evidence did not verify are rebuilt once, then put back in the planned order.
+      if (rejectedHeadings.length) {
+        const correction = await outlineCall([
+          outlinePrompt,
+          `${rejectedHeadings.length} planned section(s) failed deterministic evidence verification: ${JSON.stringify(rejectedHeadings)}.`,
+          `Return only replacements for these sections, keeping each heading and level. Do not repeat accepted headings: ${JSON.stringify([...acceptedHeadings])}.`,
+          `Verified evidence that may be reused directly in each replacement: ${JSON.stringify(inheritedOutlineEvidence)}.`,
+          "Each replacement must include valid evidenceRefs or direct evidence objects for every available source category. Copy source names and quotes exactly from the supplied documents.",
+          'Return only {"evidenceRegistry":{...},"sections":[...]}.',
+        ].join("\n\n"), "recovery")
+        const additions = normalizeOutline(parseJsonObject(correction.content))
+        const plannedOrder = rawSections.map((section: any) => keyOf(String(section.heading)))
+        const rank = (section: any) => { const at = plannedOrder.indexOf(keyOf(section.heading)); return at < 0 ? plannedOrder.length : at }
         sections = [...sections, ...additions]
-          .filter(
-            (section: any, index: number, all: any[]) =>
-              all.findIndex(
-                (candidate) =>
-                  candidate.heading.toLocaleLowerCase() ===
-                  section.heading.toLocaleLowerCase(),
-              ) === index,
-          )
-          .slice(0, desiredOutlineSections)
-          .map((section: any, index: number) => ({
-            ...section,
-            id: `batch-section-${index + 1}`,
-          }))
+          .filter((section: any, index: number, all: any[]) => all.findIndex((candidate) => keyOf(candidate.heading) === keyOf(section.heading)) === index)
+          .map((section: any, index: number) => ({ section, index }))
+          .sort((a, b) => rank(a.section) - rank(b.section) || a.index - b.index)
+          .map(({ section }) => section)
       }
-      if (sections.length < minimumOutlineSections)
-        throw new Error(
-          `Step 2 outline validation returned only ${sections.length}/${minimumOutlineSections} usable sections after one targeted evidence correction.`,
-        )
+      const renumber = (list: any[]) => normalizeHeadingLevels(list).map((section: any, index: number) => ({ ...section, id: `batch-section-${index + 1}` }))
+      sections = renumber(sections)
+      const outlineUsage = () => ({
+        ...article.aiUsageByStep,
+        3: [
+          ...(article.aiUsageByStep?.[3] ?? []),
+          ...outlineResponses.map((item) => batchUsage(3, item.provider ?? "unknown", item)),
+        ].slice(-50),
+      })
+      // Keep what the AI wrote when the outline is refused, so the person can see why G2 failed.
+      const rejectOutline = async (errors: string[]): Promise<never> => {
+        article = await saveArticleCheckpoint(article, {
+          outlineRejected: { sections, errors, at: new Date().toISOString() },
+          aiUsageByStep: outlineUsage(),
+        })
+        throw new Error(errors.join("\n"))
+      }
+      if (!sections.length)
+        await rejectOutline(["Step 2 outline returned no usable section after one targeted evidence correction."])
       if (!batchOutlineHasEvidence(sections))
-        throw new Error(
-          "Batch outline has no evidence quote verified against the supplied sources. Draft generation was stopped before semantic QC.",
-        )
-      const structureErrors = validateOutlineStructure(sections, article.outlineStructure)
-      if (structureErrors.length) throw new Error(structureErrors.join("\n"))
+        await rejectOutline(["Batch outline has no evidence quote verified against the supplied sources. Draft generation was stopped before semantic QC."])
+      let structureErrors = validateOutlineStructure(sections, article.outlineStructure)
+      // One targeted fix: the AI returns the whole outline again with the missing required headings placed in order.
+      if (structureErrors.length) {
+        const fix = await outlineCall([
+          outlinePrompt,
+          `STRUCTURE CHECK FAILED for your outline:\n${structureErrors.join("\n")}`,
+          `YOUR OUTLINE: ${JSON.stringify(sections.map((section: any) => ({ heading: section.heading, level: section.level, targetWords: section.targetWords, notes: section.notes })))}`,
+          "Return the complete corrected outline: every section in order, each required heading at its required level and position (replace [X]-style placeholders with real values), and the sections under it. Keep sections that were already right.",
+          'Return only {"evidenceRegistry":{...},"sections":[...]}.',
+        ].join("\n\n"), "recovery")
+        const fixed = renumber(normalizeOutline(parseJsonObject(fix.content)))
+        const fixedErrors = validateOutlineStructure(fixed, article.outlineStructure)
+        if (fixed.length && batchOutlineHasEvidence(fixed) && fixedErrors.length < structureErrors.length) {
+          sections = fixed
+          structureErrors = fixedErrors
+        }
+      }
+      if (structureErrors.length) await rejectOutline(structureErrors)
       article = await saveStepCheckpoint(article, {
         outline: sections,
+        outlineRejected: null,
         outlineGenerationId: crypto.randomUUID(),
         outlineNeedsRegeneration: false,
         draftNeedsRegeneration: true,
         outlineScannedAt: new Date().toISOString(),
         currentStep: 4,
-        aiUsageByStep: {
-          ...article.aiUsageByStep,
-          3: [
-            ...(article.aiUsageByStep?.[3] ?? []),
-            ...outlineResponses.map((item) =>
-              batchUsage(3, item.provider ?? "unknown", item),
-            ),
-          ].slice(-50),
-        },
+        aiUsageByStep: outlineUsage(),
         workflowRuleSnapshots: {
           ...article.workflowRuleSnapshots,
           3: response.workflowRuleSnapshot,
@@ -2635,60 +2620,7 @@ async function runBatchArticle(
     }
     const structureErrors = validateOutlineStructure(article.outline ?? [], article.outlineStructure)
     if (structureErrors.length) throw new Error(structureErrors.join("\n"))
-    let feasibility = batchOutlineFeasibility(article, maxDraftWords)
-    if (!feasibility.feasible) {
-      const outlineContext = await resolveStepContext(
-        3,
-        `${article.topic ?? ""} ${article.keywords ?? ""}`,
-        article.id,
-      )
-      const compacted = await runBatchModel(
-        article,
-        3,
-        [
-          `The approved outline requires approximately ${feasibility.minimumRequired} words and cannot fit the user target of ${maxDraftWords} words.`,
-          `Merge overlapping sections and simplify the outline to approximately ${desiredOutlineSections} sections without changing the Article Spec, primary query, reader outcome, must-cover coverage, or supported claims.`,
-          `CURRENT VERIFIED OUTLINE: ${JSON.stringify(batchVerifiedOutline(article.outline ?? []))}`,
-          "Use only exact evidence quotes from the supplied documents. Preserve useful evidence by remapping it to the merged section.",
-          OUTLINE_RESPONSE_CONTRACT,
-        ].join("\n\n"),
-        true,
-        5000,
-        undefined,
-        "recovery",
-      )
-      const compactedSections = normalizeBatchOutlinePayload(
-        parseJsonObject(compacted.content),
-        outlineContext.contextDocs,
-        (article.outline ?? []).flatMap((section: any) => section.evidence ?? []),
-      ).filter((section: any) => section.heading)
-      if (
-        compactedSections.length < minimumOutlineSections ||
-        !batchOutlineHasEvidence(compactedSections)
-      )
-        throw new Error(
-          "Batch could not compact the outline into the configured word target with verified evidence.",
-        )
-      const structureErrors = validateOutlineStructure(compactedSections, article.outlineStructure)
-      if (structureErrors.length) throw new Error(structureErrors.join("\n"))
-      const compactedFeasibility = batchOutlineFeasibility(
-        { ...article, outline: compactedSections },
-        maxDraftWords,
-      )
-      if (!compactedFeasibility.feasible)
-        throw new Error(
-          `Outline still requires approximately ${compactedFeasibility.minimumRequired} words after automatic compaction; target remains ${maxDraftWords}.`,
-        )
-      article = await saveStepCheckpoint(article, {
-        outline: compactedSections,
-        outlineScannedAt: new Date().toISOString(),
-        draft: "",
-        draftEvidenceUsage: {},
-        qualityReport: null,
-        aiUsageByStep: appendUsage(3, compacted),
-      })
-      feasibility = compactedFeasibility
-    }
+    // No outline compaction: the outline is not fitted to a word target; its length is the article length.
     // Do not spend draft-generation credits on an outline whose Article Spec contract is
     // not visibly mapped. Persist the missing requirements onto the most
     // relevant approved section, then validate the generated prose separately.
@@ -2702,7 +2634,7 @@ async function runBatchArticle(
       })
       return "valid" as const
     }
-    beginStep("draft")
+    await beginStep("draft")
     const missingOutlineCoverage = batchMissingOutlineCoverage(article)
     if (missingOutlineCoverage.length) {
       article = await saveStepCheckpoint(article, {
@@ -2726,11 +2658,12 @@ async function runBatchArticle(
     if (article.draftNeedsRegeneration || !article.draft?.trim() || article.qualityReport?.status !== "pass") {
       const draftPrerequisite = articleStepPrerequisite(article, 4)
       if (draftPrerequisite) throw new Error(draftPrerequisite)
-      const effectiveDraftWords = maxDraftWords
       // A new draft freezes the current settings on the article (saved with the next checkpoint), so QC measures
       // what the draft was written for. An existing draft keeps the values it was written with.
       if (article.draftNeedsRegeneration || !String(article.draft ?? "").trim())
         article = { ...article, introductionBudget: introBudget, draftFormat }
+      // Article length planned at G2 from the Playbook (sum of section targetWords + introduction + closing).
+      const effectiveDraftWords = outlineWordTarget(article.outline ?? [], article.introductionBudget ?? introBudget, conclusionPercent)
       const budget = batchDraftBudget(
         article.outline ?? [],
         effectiveDraftWords,
@@ -2832,7 +2765,7 @@ async function runBatchArticle(
         },
       })
       draftResponses.length = 0
-      beginStep("quality")
+      await beginStep("quality")
       const qualityFiles = (await kvGet<any[]>("writer:files")) ?? []
       const checklistInstruction = checklistReviewInstruction(step4ChecklistDocs(qualityFiles, runtimeConfig, article), gateBrandContextDocs(qualityFiles, runtimeConfig, 4))
       const internalNames = qualityFiles
@@ -4469,6 +4402,7 @@ app.post("/api/batches/:activityId/retry/:articleId", async (req, res) => {
       batchStatus: "queued",
       batchError: null,
       status: "review",
+      aiCacheSeed: crypto.randomUUID(),
       // The resumable runner re-checks QC when the report is missing; an old report must not decide the new run.
       qualityReport: null,
       semanticReviewChecks: null,
@@ -4498,7 +4432,7 @@ app.post("/api/articles/:id/rerun", async (req, res) => {
       if (gate <= 2 && !existing.outlineStructure) throw Object.assign(new Error("Chọn cấu trúc outline trước khi chạy lại."), { status: 409, code: "OUTLINE_STRUCTURE_REQUIRED" })
       if (gate >= 3 && !existing.outline?.length) throw Object.assign(new Error("Bài chưa có outline. Chạy lại từ G2."), { status: 409, code: "WORKFLOW_PREREQUISITE_MISSING" })
       if (gate === 4 && !String(existing.draft ?? "").trim()) throw Object.assign(new Error("Bài chưa có draft. Chạy lại từ G3."), { status: 409, code: "WORKFLOW_PREREQUISITE_MISSING" })
-      return saveArticleCheckpoint(existing, rerunPatch(existing, gate as RerunGate))
+      return saveArticleCheckpoint(existing, { ...rerunPatch(existing, gate as RerunGate), aiCacheSeed: crypto.randomUUID() })
     })()
     void startArticleRun(article.activityId, article.id).catch((error) => console.error(`[article-rerun] ${article.activityId}`, error))
     res.status(202).json({ ok: true, article })

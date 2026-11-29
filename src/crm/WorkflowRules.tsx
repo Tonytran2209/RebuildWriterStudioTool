@@ -34,8 +34,6 @@ export default function WorkflowRules({ config, files, onChange }: Props) {
     ...kbFor(step).map(f => ({ name: f.name, role: kbRoleOf(f) })),
     { name: tr('Content Plan của bài', "Article's Content Plan"), role: 'CONTENT_PLAN' as GateRole },
   ].sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
-  const words = Math.max(800, config.stepConfigs[4]?.maxDraftWords ?? config.stepConfigs[4]?.maxDraftCharacters ?? 1500);
-  const setWords = (value: number) => onChange({ ...config, stepConfigs: { ...config.stepConfigs, 4: { ...config.stepConfigs[4], maxDraftWords: Math.min(10000, Math.max(800, value || 1500)) } } });
 
   const control = (s: GateSetting) => {
     const value = values[s.id];
@@ -106,10 +104,7 @@ export default function WorkflowRules({ config, files, onChange }: Props) {
           </div>
           {guessed.length > 0 && <div className="box-row" style={{ flexWrap: 'wrap' }}><I n="alert-triangle" /><div className="grow" style={{ minWidth: 200 }}>{tr('Nhóm đang được đoán theo tên file', 'Groups guessed from file names')}<div className="s">{guessed.map(f => `${f.name} → ${storageGroupInfo(f).group}`).join(' · ')}. {tr('Mở file trong Storage và xác nhận nhóm.', 'Open each file in Storage and confirm its group.')}</div></div></div>}
           {settings.filter(s => s.level === 'basic').map(settingRow)}
-          {n.step === 4 && <div className="box-row" style={{ flexWrap: 'wrap' }}>
-            <div className="grow" style={{ minWidth: 200 }}>{tr('Số từ mục tiêu', 'Target words')}<div className="s">{tr('Độ dài bài tiếng Anh; QC chấp nhận khoảng ±15%.', 'English article length; QC accepts about ±15%.')} (800–10000)</div></div>
-            <input className="inp" style={{ width: 90 }} type="number" min={800} max={10000} step={100} aria-label={tr('Số từ tiếng Anh mục tiêu', 'Target English words')} value={words} onChange={e => setWords(Number(e.target.value))} />
-          </div>}
+          {n.step === 3 && <div className="box-row" style={{ flexWrap: 'wrap' }}><I n="info-circle" /><div className="grow" style={{ minWidth: 200 }}>{tr('Số section và độ dài bài', 'Section count and article length')}<div className="s">{tr('AI tự quyết số mục H2/H3/H4 và số từ từng mục theo Playbook chính của G2; không có số tối thiểu hay số từ mục tiêu cố định.', 'The AI decides the number of H2/H3/H4 sections and the words of each section from the G2 primary Playbook; there is no fixed minimum or word target.')}</div></div></div>}
           <div className="box-row" style={{ display: 'block' }}>
             <details><summary style={{ cursor: 'pointer', color: 'var(--f2)' }}>{tr('Nâng cao', 'Advanced')}</summary>
               <div style={{ marginTop: 6 }}>{settings.filter(s => s.level === 'advanced').map(settingRow)}</div>

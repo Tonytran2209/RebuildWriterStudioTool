@@ -85,7 +85,7 @@ export function markdownToHtml(markdown: string) {
       html.push('<hr>')
       continue
     }
-    const heading = line.match(/^(#{1,3})\s+(.+)$/)
+    const heading = line.match(/^(#{1,4})\s+(.+)$/)
     if (heading) {
       closeList()
       const level = heading[1].length

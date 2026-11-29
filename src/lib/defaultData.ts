@@ -98,7 +98,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     1: { modelId: '', fileAccess: { kb: [], rules: [] } },
     2: { modelId: '', fileAccess: { kb: [], rules: [] } },
     3: { modelId: '', fileAccess: { kb: [], rules: [] } },
-    4: { modelId: '', fileAccess: { kb: [], rules: [] }, maxDraftWords: 1500 },
+    4: { modelId: '', fileAccess: { kb: [], rules: [] } },
   },
   models: DEFAULT_MODELS,
 };

@@ -159,7 +159,7 @@ export type StepCategoryPromptRules = Partial<Record<FileCategory, string>>
 export interface StepConfig {
   modelId: string
   fileAccess: StepFileAccess
-  /** Target English-word count for the final draft stage (legacy field name). */
+  /** Retired: the article length now comes from the G2 outline (Playbook). Old configs may still carry it; nothing reads it. */
   maxDraftWords?: number
   /** Legacy character setting, read once as a numeric migration fallback. */
   maxDraftCharacters?: number
@@ -244,7 +244,9 @@ export interface OutlineSection {
   heading: string
   notes: string
   rationale?: string
-  level: "h2" | "h3"
+  level: "h2" | "h3" | "h4"
+  /** English words of this section's own prose, planned by the AI at G2 from the Playbook. */
+  targetWords?: number
   keywords?: string[]
   searchIntent?: SearchIntent
   evidence?: EvidenceRef[]
@@ -317,7 +319,7 @@ export interface KeywordAuditItem {
 }
 
 /** Sub-job timing saved by the batch runner (backend/batchSteps.ts). */
-export type BatchStepRun = { key: "plan" | "seo" | "spec" | "outline" | "draft" | "quality"; label: string; startedAt: string; endedAt: string | null; status: "running" | "completed" | "failed" }
+export type BatchStepRun = { key: "plan" | "seo" | "competitors" | "spec" | "specReview" | "outline" | "outlineReview" | "draft" | "quality"; label: string; startedAt: string; endedAt: string | null; status: "running" | "completed" | "failed" }
 
 export interface AIProcessTraceEvent {
   id: string
@@ -515,6 +517,10 @@ export interface Article {
   workflowRuleSnapshots?: Partial<Record<2 | 3 | 4, WorkflowRuleSnapshot>>
   aiUsageByStep?: Partial<Record<1 | 2 | 3 | 4, AICallUsage[]>>
   batchStepRuns?: BatchStepRun[]
+  /** Last G2 outline that failed the structure check, kept so the person can see what the AI wrote. Cleared by the next accepted outline. */
+  outlineRejected?: { sections: OutlineSection[]; errors: string[]; at: string } | null
+  /** Changed by an explicit Retry/Regenerate so the next AI calls are made again instead of replayed from cache. */
+  aiCacheSeed?: string
   // Activity workspace / per-run content plan
   activityType?: "comparison-seo" | "editorial-originality"
   activityKind?: "single" | "batch"

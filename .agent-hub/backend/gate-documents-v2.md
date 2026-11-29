@@ -144,8 +144,6 @@ Bỏ việc đọc con số từ đầu file MD (`readFrontMatter`, `resolveGate
 | Số lượt sửa tối đa | G1, G2, G3 | Nâng cao | 1 | G3 đang cố định trong code |
 | Số keyword nghiên cứu | G1 | Cơ bản | 10 | `GATE_PARAMETERS` |
 | Số ý tưởng | G1 | Cơ bản | 3 | `GATE_PARAMETERS` |
-| Số section tối thiểu | G2 | Cơ bản | 4 | `GATE_PARAMETERS` |
-| Số từ mục tiêu | G3 | Cơ bản | 1500 | `pipeline` (giữ nguyên chỗ) |
 | Mở bài: số từ tối thiểu, tối đa | G3 | Cơ bản | 60–85 | `GATE_PARAMETERS` |
 | Mở bài: số đoạn | G3 | Nâng cao | 1 | cố định trong `introductionPolicy.ts` |
 | Kết luận (%) | G3 | Cơ bản | 7 | `GATE_PARAMETERS` |
@@ -228,3 +226,5 @@ Mỗi giai đoạn merge riêng và chạy được độc lập.
 2. **Lỗi còn lại sau khi tự duyệt G1/G2 có chặn chuyển Gate không.** Thiết kế đề xuất chỉ cảnh báo, không chặn.
 3. **Brand context có gửi cho lượt duyệt G3 không.** Thiết kế đề xuất có gửi, để `brand-pov` có căn cứ, đổi lại tốn thêm token đầu vào nhưng được cache.
 4. **Bỏ hẳn front matter** (thiết kế đề xuất), hay giữ để đọc làm giá trị gợi ý khi nhập file.
+
+> Cập nhật 2026-11-30: đã bỏ "Số section tối thiểu" và "Số từ mục tiêu". AI tự quyết số mục H2/H3/H4 và số từ từng mục (`targetWords`) theo Playbook; độ dài bài lấy từ outline. Xem `workflow.md` › Outline size and article length.

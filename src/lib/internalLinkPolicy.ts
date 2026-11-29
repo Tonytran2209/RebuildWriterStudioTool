@@ -27,7 +27,7 @@ export function internalLinkChecks(draft: string, approvedValues: Iterable<strin
   const approved = new Set([...approvedValues].map(canonicalInternalUrl));
   const unique = [...new Set(urls(draft).filter(url => approved.has(url)))];
   const budget = internalLinkBudget(wordTarget);
-  const headings = [...draft.matchAll(/^#{2,3}\s+(.+)$/gm)];
+  const headings = [...draft.matchAll(/^#{2,4}\s+(.+)$/gm)];
   const overloaded = headings.filter((heading, index) => urls(draft.slice((heading.index ?? 0) + heading[0].length, headings[index + 1]?.index ?? draft.length)).filter(url => approved.has(url)).length > 1);
   return [
     { id: 'internal-link-budget', label: 'Internal link budget', kind: 'deterministic', status: unique.length >= budget.target && unique.length <= budget.max ? 'pass' : 'fail', reason: `${unique.length} unique approved internal links; require ${budget.target}–${budget.max} for the ${wordTarget}-word target.`, evidence: unique.join(', '), recommendedAction: 'Use distinct approved Website Inventory pages. Approve more relevant pages if inventory is insufficient; never fabricate URLs.', autoFixAllowed: true },
@@ -41,7 +41,7 @@ type Candidate = { url: string; title: string; suggestedAnchors?: string[] };
 // has a matching topic. Keep the original sentence and anchor text intact.
 export function redistributeInternalLinks(draft: string, approvedValues: Iterable<string>) {
   const approved = new Set([...approvedValues].map(canonicalInternalUrl));
-  const headingMatches = [...draft.matchAll(/^#{2,3}\s+(.+)$/gm)];
+  const headingMatches = [...draft.matchAll(/^#{2,4}\s+(.+)$/gm)];
   if (headingMatches.length < 2) return draft;
   const intro = draft.slice(0, headingMatches[0].index);
   const sections = headingMatches.map((heading, index) => ({
@@ -74,7 +74,7 @@ export function addMissingInternalLinks(draft: string, candidates: Candidate[], 
   const used = new Set(urls(draft).filter(url => approved.has(url)));
   const needed = Math.max(0, internalLinkBudget(wordTarget).target - used.size);
   const available = candidates.filter((item, index, all) => approved.has(canonicalInternalUrl(item.url)) && !used.has(canonicalInternalUrl(item.url)) && all.findIndex(other => canonicalInternalUrl(other.url) === canonicalInternalUrl(item.url)) === index).slice(0, needed);
-  const headings = [...draft.matchAll(/^#{2,3}\s+(.+)$/gm)];
+  const headings = [...draft.matchAll(/^#{2,4}\s+(.+)$/gm)];
   const empty = headings.flatMap((heading, index) => {
     const end = headings[index + 1]?.index ?? draft.length;
     const body = draft.slice((heading.index ?? 0) + heading[0].length, end);

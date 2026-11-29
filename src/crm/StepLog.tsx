@@ -7,13 +7,18 @@ type Step = 2 | 3 | 4
 type Key = BatchStepRun["key"]
 type State = "pending" | "running" | "completed" | "failed"
 
-/** Sub-jobs of the batch runner under each manual-mode step, in pipeline order. */
-const RUN_KEYS: Record<Step, Key[]> = { 2: ["plan", "seo", "spec"], 3: ["outline"], 4: ["draft", "quality"] }
+/** Sub-jobs of the batch runner under each manual-mode step, in pipeline order (same keys as backend/batchSteps.ts). */
+const RUN_KEYS: Record<Step, Key[]> = { 2: ["plan", "seo", "competitors", "spec", "specReview"], 3: ["outline", "outlineReview"], 4: ["draft", "quality"] }
+/** Sub-steps that run only when Settings turns them on: shown once they have run, never as pending. */
+const OPTIONAL: ReadonlySet<Key> = new Set<Key>(["competitors", "specReview", "outlineReview"])
 const LABELS: Record<Key, [string, string]> = {
   plan: ["Nhận bài từ Content Plan", "Take the article from the Content Plan"],
   seo: ["Nghiên cứu từ khóa SEO", "Research SEO keywords"],
+  competitors: ["Phân tích đối thủ", "Analyze competitors"],
   spec: ["Tạo Article Spec & Core Ideas", "Generate the Article Spec & Core Ideas"],
+  specReview: ["Kiểm tra Core Idea", "Review the Core Idea"],
   outline: ["Lập outline", "Write the outline"],
+  outlineReview: ["Kiểm tra outline", "Review the outline"],
   draft: ["Viết draft", "Write the draft"],
   quality: ["Kiểm tra chất lượng (SEO, Universal QC)", "Quality check (SEO, Universal QC)"],
 }
@@ -38,10 +43,10 @@ export default function StepLog({ article: a, step }: { article: Article; step: 
   useEffect(() => { if (!live) return; setNow(Date.now()); const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t) }, [live])
 
   const ideas = a.coreIdeaSuggestions ?? []
-  const hasOutput: Record<Key, boolean> = { plan: ideas.length > 0, seo: ideas.length > 0 || Boolean(a.seoResearch), spec: ideas.length > 0, outline: Boolean(a.outline?.length), draft: Boolean(a.draft?.trim()), quality: Boolean(a.qualityReport) }
+  const hasOutput: Record<Key, boolean> = { plan: ideas.length > 0, seo: ideas.length > 0 || Boolean(a.seoResearch), competitors: a.competitorAnalysis?.status === "done", spec: ideas.length > 0, specReview: Boolean(a.gateReviews?.[2]), outline: Boolean(a.outline?.length), outlineReview: Boolean(a.gateReviews?.[3]), draft: Boolean(a.draft?.trim()), quality: Boolean(a.qualityReport) }
   const calls = [...(a.aiUsageByStep?.[step] ?? [])].sort((x, y) => x.calledAt.localeCompare(y.calledAt))
   const at = (iso?: string | null) => iso ? Date.parse(iso) : NaN
-  const rows = RUN_KEYS[step].map(key => {
+  const rows = RUN_KEYS[step].filter(key => !OPTIONAL.has(key) || hasOutput[key] || runs.some(r => r.key === key)).map(key => {
     const run = runs.find(r => r.key === key)
     // A run still marked running after the batch stopped was interrupted.
     const state: State = !run ? (hasOutput[key] ? "completed" : "pending") : run.status === "running" && !busy ? "failed" : run.status
@@ -119,6 +124,9 @@ function summaryOf(a: Article, k: Key, tr: (vi: string, en: string) => string): 
   switch (k) {
     case "plan": return a.contentPlanInput ? tr("từ Content Plan", "from the Content Plan") : tr("bài lẻ", "single article")
     case "seo": return a.seoResearch?.keywords?.length ? `${a.seoResearch.keywords.length} keywords` : "—"
+    case "competitors": return a.competitorAnalysis?.status === "done" ? tr("đã phân tích", "analyzed") : "—"
+    case "specReview": return reviewSummary(a, 2, tr)
+    case "outlineReview": return reviewSummary(a, 3, tr)
     case "spec": return ideas(a) ? `${ideas(a)} ${tr("ý tưởng", "ideas")}${pick ? ` · ${(pick.rating?.overall ?? 0).toFixed(1)}` : ""}` : "—"
     case "outline": return a.outline?.length ? `${a.outline.filter(s => s.level === "h2").length} H2 · ${a.outline.length} ${tr("mục", "sections")}` : "—"
     case "draft": return a.draft?.trim() ? `${words(a.draft).toLocaleString()} ${tr("từ", "words")}` : "—"
@@ -126,6 +134,14 @@ function summaryOf(a: Article, k: Key, tr: (vi: string, en: string) => string): 
   }
 }
 const ideas = (a: Article) => a.coreIdeaSuggestions?.length ?? 0
+/** G1/G2 self-review result: passed checks out of all, plus fix rounds. */
+function reviewSummary(a: Article, step: 2 | 3, tr: (vi: string, en: string) => string): string {
+  const review = (a.gateReviews as Record<number, any> | undefined)?.[step]
+  if (!review) return "—"
+  if (review.status === "error") return tr("lỗi khi chấm", "review error")
+  const checks: Array<{ status: string }> = review.checks ?? []
+  return `${checks.filter(c => c.status === "pass").length}/${checks.length} pass${review.rounds ? ` · ${review.rounds} ${tr("lượt sửa", "fix rounds")}` : ""}`
+}
 
 /** What the sub-step produced, from the saved article. */
 function Output({ a, k }: { a: Article; k: Key }) {
@@ -136,6 +152,11 @@ function Output({ a, k }: { a: Article; k: Key }) {
   if (k === "spec") { const pick = a.coreIdeaSuggestions?.find(x => x.id === a.selectedCoreIdeaId); return pick ? row(<><span className="tag t-green">{tr("đã chọn", "selected")}</span><span>{pick.title}</span>{a.articleSpec && <span className="rchip"><I n="key" />{a.articleSpec.primaryQuery} · {a.articleSpec.primaryIntent}</span>}</>) : null }
   if (k === "outline") return a.outline?.length ? row(a.outline.filter(s => s.level === "h2").slice(0, 8).map(s => <span key={s.id} className="rchip">{s.heading}</span>)) : null
   if (k === "draft") return a.draft?.trim() ? row(<><span className="rchip">{words(a.draft).toLocaleString()} {tr("từ", "words")}</span><span className="rchip">{(a.draft.match(/^## /gm) ?? []).length} H2</span></>) : null
+  if (k === "specReview" || k === "outlineReview") {
+    const fails = ((a.gateReviews as Record<number, any> | undefined)?.[k === "specReview" ? 2 : 3]?.checks ?? []).filter((c: any) => c.status === "fail")
+    return fails.length ? row(fails.slice(0, 4).map((c: any, i: number) => <span key={i} className="rchip">{c.item}</span>)) : null
+  }
+  if (k !== "quality") return null
   const qc = a.qualityReport?.checks ?? []
   if (!qc.length) return null
   const n = (s: string) => qc.filter(c => c.status === s).length

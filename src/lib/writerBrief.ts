@@ -14,7 +14,7 @@ export function writerBriefMarkdown(article: Article): string {
   const meta = seoMetadataOf(article);
   const outline = (article.outline ?? []).map(section => {
     const evidence = (section.evidence ?? []).filter(item => item.quote).map(item => `  - Evidence (${item.source}): "${item.quote}"`).join('\n');
-    return [`${section.level === 'h3' ? '  ' : ''}- **${section.level.toUpperCase()} ${section.heading}**${section.notes ? `: ${section.notes}` : ''}`, evidence].filter(Boolean).join('\n');
+    return [`${section.level === 'h4' ? '    ' : section.level === 'h3' ? '  ' : ''}- **${section.level.toUpperCase()} ${section.heading}**${section.notes ? `: ${section.notes}` : ''}`, evidence].filter(Boolean).join('\n');
   }).join('\n');
   return [
     `# Writer Brief: ${meta?.title || article.title || article.topic}`,

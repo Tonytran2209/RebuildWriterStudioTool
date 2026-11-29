@@ -22,7 +22,7 @@ test('snapshot freezes instructions and source revision across MD changes',()=>{
  assert.notEqual(first.sourceHash,next.sourceHash);
  assert.match(outlineStructurePrompt(first,'draft'),/Expand the approved outline/);
  assert.doesNotMatch(outlineStructurePrompt(first,'draft'),/Updated/);
- assert.match(buildOutlineTask({spec:{},direction:{},structure:first,desiredSections:6,minimumSections:4}),/Arrange test headings/);
+ assert.match(buildOutlineTask({spec:{},direction:{},structure:first}),/Arrange test headings/);
 });
 test('required heading level and order are enforced; legacy snapshots remain readable',()=>{
  const snapshot=readOutlineStructures([source()]).structures[0];

@@ -28,7 +28,7 @@ Mỗi finding ghi: mã luật, vị trí (H2 > H3 > đoạn), trích đoạn, v�
 
 ### B. Cấu trúc · `R-H1–H12`
 - Đủ các H2 của khung và đúng thứ tự. FAQ là H2 cuối của outline, trước phần kết tự động theo Settings. Không phạt H2 kết bài chỉ vì nó không có trong outline.
-- Đúng 1 H1. Không có H4. H3 anh em cùng loại (`R-H4`).
+- Đúng 1 H1. Không nhảy cấp heading (H3 nằm dưới H2, H4 nằm dưới H3). H3 anh em cùng loại (`R-H4`).
 - Không có dòng in đậm đứng riêng làm heading giả (`R-H7`). Không có heading rỗng (`R-H8`).
 - Item lặp lại dùng đúng micro-template (`EX`, `CK`, `CO`, `DF`, `SV`, `CS`).
 - Mỗi section có một mục đích riêng. Không có section chỉ để chèn keyword, không lặp ý giữa các section.

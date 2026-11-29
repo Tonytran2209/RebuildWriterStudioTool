@@ -30,7 +30,6 @@ export const GATE_SETTINGS: GateSetting[] = [
   { id: 'ideaCount', step: 2, level: 'basic', kind: 'number', def: 3, min: 2, max: 6, legacy: ['core-idea', 'idea-generation'], vi: 'Số ý tưởng', en: 'Ideas', hintVi: 'Số ý tưởng AI tạo ra để chọn một ý viết bài.', hintEn: 'Ideas generated before one is chosen.' },
   { id: 'outlineSelfReview', step: 3, level: 'basic', kind: 'boolean', def: false, vi: 'Tự duyệt bằng AI theo Standards', en: 'AI self-review against Standards', hintVi: 'Sau khi lập outline, AI chấm theo các file Standards đã tick ở G2 và sửa lỗi. Tốn thêm lượt gọi AI.', hintEn: 'After the outline, AI checks it against the Standards ticked for G2 and fixes issues. Costs extra AI calls.' },
   { id: 'outlineFixRounds', step: 3, level: 'advanced', kind: 'number', def: 1, min: 0, max: 2, vi: 'Số lượt sửa tối đa', en: 'Max fix rounds', hintVi: 'Sửa chỉ được đổi tiêu đề và ghi chú của section đã có, không thêm hay bớt section.', hintEn: 'A fix may only change headings and notes of existing sections, never add or remove sections.' },
-  { id: 'minimumSections', step: 3, level: 'basic', kind: 'number', def: 4, min: 4, max: 12, legacy: ['outline', 'outline-mapping'], vi: 'Số section tối thiểu', en: 'Minimum sections', hintVi: 'Outline không được ít hơn số section này (tính cả H3).', hintEn: 'The outline never has fewer sections (H3 included).' },
   { id: 'draftFixRounds', step: 4, level: 'advanced', kind: 'number', def: 1, min: 0, max: 2, vi: 'Số lượt sửa tối đa sau AI Review', en: 'Max fix rounds after AI Review', hintVi: 'AI Review ở G3 luôn chạy; đây là số lần AI tự sửa theo kết quả chấm.', hintEn: 'G3 AI Review always runs; this is how many times AI fixes the draft from it.' },
   { id: 'introMinWords', step: 4, level: 'basic', kind: 'number', def: 60, min: 30, max: 150, vi: 'Mở bài tối thiểu (từ)', en: 'Introduction minimum (words)', hintVi: 'QC và prompt dùng cùng số này.', hintEn: 'QC and prompts use the same number.' },
   { id: 'introMaxWords', step: 4, level: 'basic', kind: 'number', def: 85, min: 40, max: 200, vi: 'Mở bài tối đa (từ)', en: 'Introduction maximum (words)', hintVi: 'Luôn ≥ số tối thiểu.', hintEn: 'Never below the minimum.' },
@@ -44,7 +43,7 @@ export const GATE_SETTINGS: GateSetting[] = [
 
 export type GateSettingValues = {
   specSelfReview: boolean; specFixRounds: number; competitorAnalysis: boolean; competitorCount: number; cannibalisationCheck: boolean; keywordCount: number; ideaCount: number;
-  outlineSelfReview: boolean; outlineFixRounds: number; minimumSections: number;
+  outlineSelfReview: boolean; outlineFixRounds: number;
   draftFixRounds: number; introMinWords: number; introMaxWords: number; introParagraphs: number; conclusionPercent: number;
   conclusionHeading: string; maxSentencesPerParagraph: number; titleKeyword: boolean; promptCache: boolean;
 };
@@ -90,7 +89,7 @@ export function readFrontMatter(content = ''): Record<string, number> {
   }));
 }
 
-const V1_NUMBERS: Array<[id: keyof GateSettingValues, step: 2 | 3 | 4]> = [['keywordCount', 2], ['ideaCount', 2], ['minimumSections', 3], ['introMinWords', 4], ['introMaxWords', 4], ['conclusionPercent', 4], ['maxSentencesPerParagraph', 4]];
+const V1_NUMBERS: Array<[id: keyof GateSettingValues, step: 2 | 3 | 4]> = [['keywordCount', 2], ['ideaCount', 2], ['introMinWords', 4], ['introMaxWords', 4], ['conclusionPercent', 4], ['maxSentencesPerParagraph', 4]];
 
 /** The numbers v1 used: primary Playbook front matter, then a ticked Standards file, then the old Settings value. Unset numbers are left out. */
 export function legacyGateNumbers(files: LegacyFile[], config: LegacyConfig): Partial<GateSettingValues> {

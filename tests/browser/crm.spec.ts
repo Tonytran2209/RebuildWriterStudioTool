@@ -118,11 +118,15 @@ test('CRM (demo UI): kanban, table, record, review and pipeline settings on real
   await expect(page.getByText(/thiếu bảng, cần chạy migration/)).toBeVisible();
   await expect(page.getByText('1 đã cấu hình')).toBeVisible();
   await expect(page.getByText('SECRET_URL')).toHaveCount(0);
-  await page.getByLabel(/Số từ tiếng Anh mục tiêu|Target English words/).fill('2000');
+  // There is no article word target any more (the G2 outline sets the length); edit another number to make the page dirty.
+  const introMin = page.getByLabel(/Mở bài tối thiểu|Introduction minimum/).first();
+  await introMin.fill('70');
+  await introMin.blur();
+  await expect(page.getByLabel(/Số từ tiếng Anh mục tiêu|Target English words/)).toHaveCount(0);
   // Save lives in the page header next to the breadcrumb, like every other CRM page action.
   await page.locator('.ph-actions').getByRole('button', { name: /Lưu thay đổi|Save changes/ }).click();
   await expect.poll(() => log.configs.length).toBe(2);
-  expect(log.configs[1].stepConfigs[4].maxDraftWords).toBe(2000);
+  expect(log.configs[1].gateSettings.introMinWords).toBe(70);
   expect(log.configs[1].stepConfigs[3].fileAccess).toEqual({ kb: [], rules: ['outline-md'] });
 
   await goHash(page, '/settings/models');

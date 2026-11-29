@@ -1,3 +1,7 @@
+/** Outline heading levels. The AI chooses how deep each part goes; H3 sits under an H2 and H4 under an H3. */
+export type HeadingLevel = 'h2' | 'h3' | 'h4';
+export const HEADING_LEVELS: readonly HeadingLevel[] = ['h2', 'h3', 'h4'];
+
 /** Content definitions live exclusively in uploaded Skills & Rules Markdown. */
 export interface OutlineStructure {
   id: string;
@@ -6,7 +10,7 @@ export interface OutlineStructure {
   useWhen: string;
   outlineInstructions: string;
   draftInstructions: string;
-  requiredHeadings: Array<{ heading: string; level: 'h2' | 'h3' }>;
+  requiredHeadings: Array<{ heading: string; level: HeadingLevel }>;
 }
 export interface OutlineStructureSnapshot extends OutlineStructure {
   schemaVersion: 1;
@@ -72,7 +76,7 @@ export function readOutlineStructures(files: Source[], allowedIds?: string[]) {
           const id = text('id');
           if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(id)) throw new Error(`Invalid structure id: ${id}`);
           const requiredHeadings = entry.requiredHeadings ?? [];
-          if (!Array.isArray(requiredHeadings) || requiredHeadings.some((h: any) => !h || typeof h.heading !== 'string' || !h.heading.trim() || !['h2', 'h3'].includes(h.level))) throw new Error(`Invalid requiredHeadings: ${id}`);
+          if (!Array.isArray(requiredHeadings) || requiredHeadings.some((h: any) => !h || typeof h.heading !== 'string' || !h.heading.trim() || !(HEADING_LEVELS as readonly string[]).includes(h.level))) throw new Error(`Invalid requiredHeadings: ${id}`);
           structures.push({ id, name: text('name'), description: text('description'), useWhen: text('useWhen'), outlineInstructions: text('outlineInstructions'), draftInstructions: text('draftInstructions'), requiredHeadings: requiredHeadings.map((h: any) => ({ heading: h.heading.trim(), level: h.level })), schemaVersion: 1, sourceId: file.id, sourceName: file.name, sourceHash: structureHash(file.content) });
         }
       } catch (error) { errors.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`); }
@@ -119,24 +123,65 @@ export const OUTLINE_OPERATIONAL_STAGES = [
 ];
 export const OUTLINE_RESPONSE_CONTRACT = [
   'Return only one valid JSON object, no Markdown fences or commentary.',
-  'Schema: {"evidenceRegistry":{"ev-1":{"source":string,"note":string,"quote":string,"role":"kb"|"content_plan"|"rules"}},"sections":[{"id":string,"heading":string,"level":"h2"|"h3","notes":string,"rationale":string,"keywords":string[],"searchIntent":"informational"|"commercial"|"transactional"|"navigational","evidenceRefs":string[],"ruleRefs":string[]}]}',
+  'Schema: {"evidenceRegistry":{"ev-1":{"source":string,"note":string,"quote":string,"role":"kb"|"content_plan"|"rules"}},"sections":[{"id":string,"heading":string,"level":"h2"|"h3"|"h4","targetWords":number,"notes":string,"rationale":string,"keywords":string[],"searchIntent":"informational"|"commercial"|"transactional"|"navigational","evidenceRefs":string[],"ruleRefs":string[]}]}',
   'Use actual reader-ready English headings. Give each section relevant keyword mapping, search intent, concise content guidance and rationale for its role, order and source support.',
   'Declare each verbatim quote once in evidenceRegistry; reuse its ID in evidenceRefs. Copy source names and quotes exactly from authorized documents.',
   'Each section needs evidence from Knowledge Base or current Content Plan when available, and a Rules quote when Rules are available. Skip empty source categories. Never invent or paraphrase evidence.',
   'Knowledge Base supplies factual claims. Current activity Content Plan supplies topic and keywords. The frozen selected MD structure supplies layout. Preserve the Article Spec and declared missing evidence.',
 ].join('\n');
-export function buildOutlineTask(input: { spec: unknown; direction: unknown; structure?: OutlineStructureSnapshot | null; desiredSections: number; minimumSections: number }) {
+/** Platform rule for outline size: the AI decides the number and depth of sections; nothing in code or Settings sets a quota. */
+export const OUTLINE_SIZE_CONTRACT = [
+  'SECTION COUNT AND DEPTH (platform contract): you decide how many sections this topic needs and how deep each part goes (H2, H3, H4). The platform sets no fixed number. Section counts in the Playbook are references, not quotas: add, merge or drop optional sections by what the reader needs, but keep every required heading in its order and level.',
+  'Use H3 only under an H2 and H4 only under an H3. A parent section with children gets a short lead-in; its substance goes to the children.',
+  'targetWords: the English words of that section\'s own prose, excluding its child sections. Follow the Playbook\'s word estimates for the part (split a parent estimate across its children). The article length is the sum of these values plus the introduction and closing, so set them for the full Playbook format.',
+].join('\n');
+export function buildOutlineTask(input: { spec: unknown; direction: unknown; structure?: OutlineStructureSnapshot | null }) {
   return [
     OUTLINE_RESPONSE_CONTRACT,
     `ARTICLE SPEC (immutable): ${JSON.stringify(input.spec)}`,
     `Selected direction: ${JSON.stringify(input.direction)}`,
     outlineStructurePrompt(input.structure, 'outline'),
-    `Create approximately ${Math.max(input.desiredSections, input.structure?.requiredHeadings.length ?? 0)} sections; never fewer than ${input.minimumSections}.`,
-    'Return ordered H2/H3 sections with heading, notes, rationale, keywords, searchIntent, evidenceRefs and ruleRefs. Use an evidenceRegistry to avoid repeating quotes.',
+    OUTLINE_SIZE_CONTRACT,
+    'Return ordered H2/H3/H4 sections with heading, level, targetWords, notes, rationale, keywords, searchIntent, evidenceRefs and ruleRefs. Use an evidenceRegistry to avoid repeating quotes.',
     'Use only exact quotes from supplied sources; never invent evidence. Preserve required headings in the selected structure in their exact order and level.',
     // Information-gain fields of the Spec (when present) must each land in a section, inside the selected layout.
     'When the Article Spec has questions, contentGaps, informationGain, citationTargets or brandAssets, place each one in the section that answers or delivers it and name it in that section\'s notes. Do not add sections outside the selected structure for them.',
   ].join('\n');
+}
+
+/** Levels made consistent: the first section is H2, and a section is at most one level deeper than the one before it. */
+export function normalizeHeadingLevels<T extends { level?: string }>(sections: T[]): Array<T & { level: HeadingLevel }> {
+  let previous = 1;
+  return sections.map(section => {
+    const wanted = section.level === 'h4' ? 4 : section.level === 'h3' ? 3 : 2;
+    const depth = Math.min(wanted, previous + 1);
+    previous = depth;
+    return { ...section, level: `h${depth}` as HeadingLevel };
+  });
+}
+
+/** Words for a section the AI gave no targetWords: a parent gets a lead-in, a leaf a level-based share. */
+const FALLBACK_WORDS: Record<HeadingLevel, number> = { h2: 220, h3: 130, h4: 80 };
+const depthOf = (level?: string) => level === 'h4' ? 4 : level === 'h3' ? 3 : 2;
+export function isParentSection(outline: Array<{ level?: string }>, index: number) {
+  return depthOf(outline[index + 1]?.level) > depthOf(outline[index]?.level);
+}
+export function sectionTargetWords(outline: Array<{ level?: string; targetWords?: number }>, index: number) {
+  const section = outline[index];
+  const given = Number(section?.targetWords);
+  if (Number.isFinite(given) && given > 0) return Math.round(given);
+  return isParentSection(outline, index) ? 40 : FALLBACK_WORDS[(section?.level as HeadingLevel) ?? 'h2'] ?? 220;
+}
+
+/**
+ * Article length from the outline the AI planned with the Playbook: body sections, introduction and closing.
+ * There is no user word target; the Playbook (through the outline) sets the length.
+ */
+export function outlineWordTarget(outline: Array<{ level?: string; targetWords?: number }>, introduction: { min: number; max: number } = { min: 60, max: 85 }, conclusionPercent = 7) {
+  const body = outline.reduce((sum, _section, index) => sum + sectionTargetWords(outline, index), 0);
+  const intro = Math.round((introduction.min + introduction.max) / 2);
+  const total = Math.round((body + intro) / (1 - Math.min(20, Math.max(0, conclusionPercent)) / 100));
+  return Math.min(12000, Math.max(300, total));
 }
 
 export function resolveOutlineSelection(files: Source[], allowedIds: string[], selection: Pick<OutlineStructureSnapshot, 'id' | 'sourceId' | 'sourceHash'>): OutlineStructureSnapshot {

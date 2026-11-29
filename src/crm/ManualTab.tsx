@@ -111,6 +111,9 @@ function GateReviewBox({ article, step }: { article: Article; step: 2 | 3 }) {
 }
 
 /** Demo "Chế độ thủ công" (pipeline-crm.html manualTab) on the real article: edits save, regenerations run through the pipeline. */
+/** Outline row indent by heading level (H2, H3, H4). */
+const indent = (level: string) => level === "h4" ? 60 : level === "h3" ? 36 : 12
+
 export default function ManualTab({ article: a, settings, files, config, onUpdateArticle, onRerun, onToggleComplete, onMigrateLegacy }: Props) {
   const { tr } = useI18n()
   const [draft, setDraft] = useState(a.draft ?? "")
@@ -189,11 +192,15 @@ export default function ManualTab({ article: a, settings, files, config, onUpdat
     </div>}
     {(!a.outlineStructure || !outline.length) && !locked && <div style={{ marginBottom: 8 }}><StructureSelect files={files} allowedIds={config.stepConfigs[3]?.fileAccess?.rules ?? []} value={a.outlineStructure ?? null} onChange={value => void onUpdateArticle(a.id, { outlineStructure: value })} /></div>}
     {outline.length ? outline.map((s, i) => <div key={s.id} className="plog-in" style={{ animationDelay: `${Math.min(i, 12) * 60}ms` }}>
-      <div className="list-row" style={{ paddingLeft: s.level === "h3" ? 36 : 12 }} onClick={() => setOpen(open === s.id ? null : s.id)} role="button" tabIndex={0} aria-expanded={open === s.id} onKeyDown={e => { if (e.key === "Enter") setOpen(open === s.id ? null : s.id) }}>
-        <span className="tag t-gray">{s.level.toUpperCase()}</span><span className="grow">{s.heading}</span><I n={open === s.id ? "chevron-up" : "chevron-down"} />
+      <div className="list-row" style={{ paddingLeft: indent(s.level) }} onClick={() => setOpen(open === s.id ? null : s.id)} role="button" tabIndex={0} aria-expanded={open === s.id} onKeyDown={e => { if (e.key === "Enter") setOpen(open === s.id ? null : s.id) }}>
+        <span className="tag t-gray">{s.level.toUpperCase()}</span><span className="grow">{s.heading}</span>{s.targetWords ? <span className="plog-meta" title={tr("Số từ AI đặt cho mục này theo Playbook", "Words the AI planned for this section from the Playbook")}>~{s.targetWords} {tr("từ", "words")}</span> : null}<I n={open === s.id ? "chevron-up" : "chevron-down"} />
       </div>
-      {open === s.id && <div style={{ border: "1px solid var(--b2)", borderTop: 0, padding: "8px 12px 10px", paddingLeft: s.level === "h3" ? 60 : 36, color: "var(--f2)", lineHeight: 1.5 }}>{s.notes || <span className="empty" style={{ color: "var(--f4)" }}>Empty</span>}{s.keywords?.length ? <div style={{ marginTop: 6, display: "flex", gap: 4, flexWrap: "wrap" }}>{s.keywords.map(k => <span key={k} className="tag t-blue">{k}</span>)}</div> : null}</div>}
+      {open === s.id && <div style={{ border: "1px solid var(--b2)", borderTop: 0, padding: "8px 12px 10px", paddingLeft: indent(s.level) + 24, color: "var(--f2)", lineHeight: 1.5 }}>{s.notes || <span className="empty" style={{ color: "var(--f4)" }}>Empty</span>}{s.keywords?.length ? <div style={{ marginTop: 6, display: "flex", gap: 4, flexWrap: "wrap" }}>{s.keywords.map(k => <span key={k} className="tag t-blue">{k}</span>)}</div> : null}</div>}
     </div>) : <p className="muted" style={{ color: "var(--f3)" }}>{running && a.selectedCoreIdeaId ? <><I n="loader-2" /> {tr("AI đang lập outline…", "AI is writing the outline…")}</> : tr("Chưa có outline.", "No outline yet.")}</p>}
+    {!outline.length && !running && a.outlineRejected?.sections?.length ? <details className="box plog" style={{ margin: "8px 0 4px" }}>
+      <summary style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 12px", cursor: "pointer", listStyle: "none", color: "var(--f2)" }}><I n="file-x" s={{ color: "var(--danger)" }} /><span className="grow">{tr("Outline AI đã viết nhưng bị từ chối", "Outline the AI wrote but was refused")}</span><span className="plog-meta">{a.outlineRejected.sections.length} {tr("mục", "sections")}</span><I n="chevron-down" /></summary>
+      <div className="plog-body">{a.outlineRejected.sections.map(s => <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "center", padding: "3px 0", paddingLeft: indent(s.level) - 12 }}><span className="tag t-gray">{s.level.toUpperCase()}</span><span className="grow">{s.heading}</span>{s.targetWords ? <span className="plog-meta">~{s.targetWords}</span> : null}</div>)}</div>
+    </details> : null}
     <StepLog article={a} step={3} />
     <GateReviewBox article={a} step={3} />
 

@@ -19,13 +19,15 @@ export function outlineReviewInstruction(article: Partial<Article>): string {
 export function outlineQualityChecks(article: Partial<Article>, draft: string): QualityGateCheck[] {
   if (!article.outlineStructure) return [];
   const errors = validateOutlineStructure(article.outline ?? [], article.outlineStructure);
-  let hasParent = false;
+  // H3 needs an H2 above it and H4 an H3 above it (no level skipped).
+  let depth = 1;
   for (const section of article.outline ?? []) {
-    if (section.level === "h2") hasParent = true;
-    else if (!hasParent) errors.push(`H3 needs a preceding H2 parent: ${section.heading}`);
+    const level = section.level === "h4" ? 4 : section.level === "h3" ? 3 : 2;
+    if (level > depth + 1) errors.push(`${section.level.toUpperCase()} needs a preceding H${level - 1} parent: ${section.heading}`);
+    depth = level;
   }
   const normalize = (s: string) => s.replace(/[*_`]/g, '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
-  const headings = [...draft.replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, '').matchAll(/^(#{2,3})\s+(.+?)\s*#*\s*$/gm)].map(match => ({ heading: match[2], level: match[1].length === 3 ? 'h3' : 'h2' }));
+  const headings = [...draft.replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, '').matchAll(/^(#{2,4})\s+(.+?)\s*#*\s*$/gm)].map(match => ({ heading: match[2], level: `h${match[1].length}` }));
   let cursor = 0;
   const fidelity: string[] = [];
   for (const expected of article.outline ?? []) {
