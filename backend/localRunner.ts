@@ -15,6 +15,8 @@ export interface RunnerResult { content: string; usage?: { inputTokens: number; 
 const ONLINE_MS = 45_000;
 const POLL_WAIT_MS = 25_000;
 const JOB_TIMEOUT_MS = 20 * 60_000;
+// A backend restart (deploy) or a network blip forgets the runner for a few seconds; wait this long before failing.
+const OFFLINE_GRACE_MS = 2 * 60_000;
 
 const queue: RunnerJob[] = [];
 const pending = new Map<string, { resolve: (r: RunnerResult) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
@@ -35,10 +37,13 @@ export function runnerTarget(provider: string, modelId: string): { cli: RunnerCl
   return { cli, ...(model ? { model } : {}) };
 }
 
-export function runOnLocalRunner(input: Omit<RunnerJob, 'id'>, timeoutMs = JOB_TIMEOUT_MS): Promise<RunnerResult> {
+export async function runOnLocalRunner(input: Omit<RunnerJob, 'id'>, options: { timeoutMs?: number; graceMs?: number } = {}): Promise<RunnerResult> {
+  const timeoutMs = options.timeoutMs ?? JOB_TIMEOUT_MS;
   if (!runnerConfigured()) throw new Error('Mac runner is not set up: set LOCAL_RUNNER_TOKEN (32+ characters) on Railway.');
+  const graceUntil = Date.now() + (options.graceMs ?? OFFLINE_GRACE_MS);
+  while (!runnerStatus().online && Date.now() < graceUntil) await new Promise(r => setTimeout(r, 1000));
   const status = runnerStatus();
-  if (!status.online) throw new Error('Mac runner is offline. Start scripts/local-runner.mjs on the Mac, or choose an API model for this step.');
+  if (!status.online) throw new Error('Mac runner is offline (waited 2 minutes). Start scripts/local-runner.mjs on the Mac, or choose an API model for this step.');
   if (!status.clis.includes(input.cli)) throw new Error(`Mac runner has no ${input.cli} CLI installed or signed in.`);
   const job: RunnerJob = { ...input, id: crypto.randomUUID() };
   return new Promise<RunnerResult>((resolve, reject) => {
@@ -89,6 +94,12 @@ export function localRunnerRouter() {
       const at = pollers.indexOf(entry);
       if (at >= 0) { pollers.splice(at, 1); clearTimeout(wait); }
     });
+  });
+  // Sent every 15 s by the runner, apart from its workers, so long CLI calls never make it look offline.
+  router.post('/heartbeat', (req, res) => {
+    lastSeen = Date.now();
+    lastClis = String(req.header('x-runner-clis') ?? '').split(',').map(s => s.trim()).filter((s): s is RunnerCli => s === 'claude' || s === 'codex');
+    res.status(204).end();
   });
   router.post('/result/:id', (req, res) => {
     const waiter = pending.get(req.params.id);

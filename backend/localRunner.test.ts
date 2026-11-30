@@ -28,14 +28,14 @@ test('runner: wrong token is refused, offline runner fails fast, a polled job ro
   const s = await server()
   try {
     assert.equal((await fetch(`${s.base}/next`, { headers: { authorization: 'Bearer wrong' } })).status, 401)
-    assert.throws(() => runOnLocalRunner({ cli: 'codex', systemPrompt: '', prompt: 'hi', jsonMode: false }), /offline/)
+    await assert.rejects(runOnLocalRunner({ cli: 'codex', systemPrompt: '', prompt: 'hi', jsonMode: false }, { graceMs: 0 }), /offline/)
     assert.equal(getAvailableProviders()['codex-cli'], true)
 
     // The runner polls first (heartbeat), then a job arrives while it waits.
     const poll = fetch(`${s.base}/next`, { headers: auth() })
     await new Promise(r => setTimeout(r, 50))
     assert.equal(runnerStatus().online, true)
-    assert.throws(() => runOnLocalRunner({ cli: 'claude', systemPrompt: '', prompt: 'hi', jsonMode: false }), /no claude CLI/)
+    await assert.rejects(runOnLocalRunner({ cli: 'claude', systemPrompt: '', prompt: 'hi', jsonMode: false }), /no claude CLI/)
     const answer = runOnLocalRunner({ cli: 'codex', systemPrompt: 'sys', prompt: 'say ok', jsonMode: true })
     const job = await (await poll).json()
     assert.equal(job.prompt, 'say ok')
@@ -50,7 +50,7 @@ test('runner: wrong token is refused, offline runner fails fast, a polled job ro
     assert.equal((await fetch(`${s.base}/result/nope`, { method: 'POST', headers: auth(), body: '{}' })).status, 404)
 
     // No answer in time: the caller fails and the job leaves the queue.
-    await assert.rejects(runOnLocalRunner({ cli: 'codex', systemPrompt: '', prompt: 'slow', jsonMode: false }, 30), /did not answer/)
+    await assert.rejects(runOnLocalRunner({ cli: 'codex', systemPrompt: '', prompt: 'slow', jsonMode: false }, { timeoutMs: 30 }), /did not answer/)
     assert.equal(runnerStatus().queued, 0)
   } finally {
     resetLocalRunner()
@@ -80,6 +80,26 @@ test('SEO research on a Mac CLI model is a web job and keeps the sourced-keyword
     const result = await research
     assert.equal(result.keywords.length, 5)
     assert.equal(result.keywords[0].source, 'cli_web_search')
+  } finally {
+    resetLocalRunner()
+    await s.close()
+    delete process.env.LOCAL_RUNNER_TOKEN
+  }
+})
+
+test('runner: a heartbeat keeps it online while workers are busy, and a call waits for a runner that comes back', async () => {
+  const s = await server()
+  try {
+    // Offline at first: the call waits, then the runner's heartbeat arrives and a worker takes the job.
+    const answer = runOnLocalRunner({ cli: 'claude', systemPrompt: '', prompt: 'late', jsonMode: false }, { graceMs: 5000 })
+    await new Promise(r => setTimeout(r, 300))
+    assert.equal((await fetch(`${s.base}/heartbeat`, { method: 'POST', headers: auth('claude') })).status, 204)
+    assert.equal(runnerStatus().online, true)
+    await new Promise(r => setTimeout(r, 1200))
+    const job = await (await fetch(`${s.base}/next`, { headers: auth('claude') })).json()
+    assert.equal(job.prompt, 'late')
+    await fetch(`${s.base}/result/${job.id}`, { method: 'POST', headers: auth('claude'), body: JSON.stringify({ content: 'ok' }) })
+    assert.equal((await answer).content, 'ok')
   } finally {
     resetLocalRunner()
     await s.close()

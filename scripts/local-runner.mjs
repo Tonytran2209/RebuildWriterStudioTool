@@ -122,4 +122,6 @@ async function worker(n) {
   }
 }
 
+// Heartbeat apart from the workers: busy workers do not poll, and the backend must still see the Mac online.
+setInterval(() => { fetch(`${BASE}/runner/heartbeat`, { method: 'POST', headers, signal: AbortSignal.timeout(10_000) }).catch(() => {}); }, 15_000).unref();
 await Promise.all(Array.from({ length: CONCURRENCY }, (_, i) => worker(i + 1)));
