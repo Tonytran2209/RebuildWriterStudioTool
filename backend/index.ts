@@ -21,6 +21,7 @@ import { access } from "node:fs/promises"
 import { constants as fsConstants } from "node:fs"
 import { fileURLToPath } from "url"
 import { generate, getAvailableProviders } from "./providers.ts"
+import { localRunnerRouter, runnerStatus } from "./localRunner.ts"
 import { assertStructuredDraftFields, isCompleteStructuredDraft, structuredDraftTokenBudget } from "./draftContract.ts"
 import { isCompleteSemanticReview, semanticReviewTokenBudget } from "./semanticReviewContract.ts"
 import {
@@ -98,6 +99,8 @@ databaseProvider() // Reject invalid providers explicitly; DATABASE_URL never ch
 
 app.use(cors({ origin: authProvider() === "postgres" ? appOrigin() : process.env.CORS_ORIGIN || true, credentials: true }))
 app.use(express.json({ limit: "10mb" }))
+// Mac CLI runner (Claude Code / Codex): its own token, outside the user-session auth on /api.
+app.use("/runner", localRunnerRouter())
 // Read endpoints can populate caches or projections, so freeze every API route
 // during the final snapshot/cutover, not just POST requests.
 app.use("/api", (_req, res, next) => {
@@ -3645,6 +3648,7 @@ app.get("/health", (_req, res) => {
     version: "1.0.0",
     providers: getAvailableProviders(),
     seoResearch: seoResearchConfigured(),
+    localRunner: runnerStatus(),
     supabaseConfigured: !!(
       process.env.SUPABASE_URL &&
       (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_ANON_KEY)

@@ -518,6 +518,8 @@ export interface BackendStatus {
   latencyMs?: number
   providers?: Record<string, boolean>
   seoResearch?: boolean
+  /** Mac CLI runner (Claude Code / Codex) as seen by the backend. */
+  localRunner?: { configured: boolean; online: boolean; clis: string[]; queued: number; running: number }
   databaseProvider?: string
   storageProvider?: string
   /** From /health/dependencies; undefined when that check could not run. */
@@ -536,7 +538,7 @@ export async function pingRailway(url: string): Promise<BackendStatus> {
     // 503 still carries the JSON body describing what is degraded.
     const dependencies = await fetch(`${base}/health/dependencies`, { signal: AbortSignal.timeout(8000) })
       .then(r => r.json()).catch(() => undefined)
-    return { ok: true, latencyMs, providers: data.providers, seoResearch: Boolean(data.seoResearch), databaseProvider: data.databaseProvider, storageProvider: data.storageProvider, dependencies }
+    return { ok: true, latencyMs, providers: data.providers, seoResearch: Boolean(data.seoResearch), localRunner: data.localRunner, databaseProvider: data.databaseProvider, storageProvider: data.storageProvider, dependencies }
   } catch {
     return { ok: false }
   }

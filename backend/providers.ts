@@ -1,4 +1,5 @@
 import {monitoring} from './monitoring.ts';
+import { runOnLocalRunner, runnerConfigured, runnerTarget } from './localRunner.ts';
 /**
  * AI provider adapters — each returns { content, model, usage }
  * All providers share the same input signature.
@@ -338,6 +339,23 @@ async function callGroq(req: GenerateRequest): Promise<GenerateResponse> {
   };
 }
 
+// ── Mac CLI (local runner) ───────────────────────────────────────────────────
+
+/**
+ * Claude Code / Codex on the owner's Mac. Documents go inline in the prompt; maxTokens, temperature,
+ * reasoning effort and prompt-cache breakpoints do not apply to a CLI, so completeness checks stay with the callers.
+ */
+export async function callLocalRunner(req: GenerateRequest): Promise<GenerateResponse> {
+  const target = runnerTarget(req.provider, req.modelId);
+  const prompt = [
+    ...(req.contextDocs ?? []),
+    req.prompt,
+    req.jsonMode || req.jsonSchema ? 'Return only one valid JSON object, with no Markdown fences and no text before or after it.' : '',
+  ].filter(Boolean).join('\n\n');
+  const result = await runOnLocalRunner({ ...target, systemPrompt: req.systemPrompt ?? '', prompt, jsonMode: Boolean(req.jsonMode || req.jsonSchema) });
+  return { content: result.content, model: req.modelId, usage: result.usage ?? { inputTokens: 0, outputTokens: 0 } };
+}
+
 // ── Dispatcher ───────────────────────────────────────────────────────────────
 
 export async function generate(req: GenerateRequest): Promise<GenerateResponse> {
@@ -361,6 +379,8 @@ async function generateProvider(req: GenerateRequest): Promise<GenerateResponse>
     case 'together':  return callTogether(canonicalRequest);
     case 'groq':      return callGroq(canonicalRequest);
     case 'deepseek':  return callDeepSeek(canonicalRequest);
+    case 'claude-cli':
+    case 'codex-cli': return callLocalRunner(canonicalRequest);
     default:
       throw new Error(`Unknown provider: ${canonicalRequest.provider}`);
   }
@@ -376,5 +396,8 @@ export function getAvailableProviders(): Record<string, boolean> {
     groq:      !!process.env.GROQ_API_KEY,
     together:  !!process.env.TOGETHER_API_KEY,
     deepseek:  !!process.env.DEEPSEEK_API_KEY,
+    // Whether the Mac is online is checked per call, with its own error message.
+    'claude-cli': runnerConfigured(),
+    'codex-cli':  runnerConfigured(),
   };
 }

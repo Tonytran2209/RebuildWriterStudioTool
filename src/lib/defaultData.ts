@@ -35,6 +35,10 @@ export const DEFAULT_MODELS: AIModel[] = [
   { id: 'groq-gpt-oss-120b', name: 'GPT-OSS 120B (Groq)', provider: 'groq', description: 'Model open-weight reasoning cao với inference rất nhanh.', enabled: false, contextWindow: '131K', speed: 'fast', pricing: { inputUsdPerMillion: 0.15, outputUsdPerMillion: 0.6 } },
   { id: 'groq-gpt-oss-20b', name: 'GPT-OSS 20B (Groq)', provider: 'groq', description: 'Bản nhỏ, rất rẻ cho tác vụ đơn giản.', enabled: false, contextWindow: '131K', speed: 'fast', pricing: { inputUsdPerMillion: 0.075, outputUsdPerMillion: 0.3 } },
   { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B Versatile', provider: 'groq', description: 'Model production đa năng (Groq hiện báo giá theo hợp đồng).', enabled: false, contextWindow: '131K', speed: 'fast', pricing: { inputUsdPerMillion: 0.59, outputUsdPerMillion: 0.79 } },
+  // Mac CLI (local runner): billed to the owner's Claude / ChatGPT subscription, so no token price.
+  { id: 'claude-cli-sonnet', name: 'Claude Sonnet (Mac CLI)', provider: 'claude-cli', description: 'Claude Code CLI trên máy Mac qua local runner; dùng gói Claude của bạn.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
+  { id: 'claude-cli-opus', name: 'Claude Opus (Mac CLI)', provider: 'claude-cli', description: 'Claude Code CLI với model Opus trên máy Mac qua local runner.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
+  { id: 'codex-cli', name: 'Codex (Mac CLI)', provider: 'codex-cli', description: 'Codex CLI trên máy Mac qua local runner (model mặc định của Codex); dùng gói ChatGPT của bạn.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
 ];
 
 /** Retired or superseded catalog ids → successor, so a gate never loses its model when the catalog changes. */
@@ -118,4 +122,6 @@ export const PROVIDER_LABELS: Record<string, { label: string; color: string; ico
   together:  { label: 'Together AI',color: 'text-pink-600',   icon: '◈' },
   groq:      { label: 'Groq',      color: 'text-amber-600',   icon: '⚡' },
   deepseek:  { label: 'DeepSeek',  color: 'text-cyan-700',    icon: '✦' },
+  'claude-cli': { label: 'Claude Code (Mac CLI)', color: 'text-violet-600', icon: '⌘' },
+  'codex-cli':  { label: 'Codex (Mac CLI)', color: 'text-emerald-600', icon: '⌘' },
 };

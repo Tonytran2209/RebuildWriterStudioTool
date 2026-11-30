@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "runner": "node scripts/local-runner.mjs",
     "auth:migrate": "npm --prefix backend run auth:migrate",
     "auth:scope": "npm --prefix backend run auth:scope --",
     "auth:cleanup": "npm --prefix backend run auth:cleanup --",

@@ -1,0 +1,66 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import express from 'express'
+import { localRunnerRouter, resetLocalRunner, runOnLocalRunner, runnerStatus, runnerTarget } from './localRunner.ts'
+import { getAvailableProviders } from './providers.ts'
+
+const TOKEN = 'x'.repeat(40)
+
+async function server() {
+  process.env.LOCAL_RUNNER_TOKEN = TOKEN
+  resetLocalRunner()
+  const app = express()
+  app.use(express.json())
+  app.use('/runner', localRunnerRouter())
+  const http = app.listen(0)
+  await new Promise(r => http.once('listening', r))
+  const base = `http://127.0.0.1:${(http.address() as any).port}/runner`
+  return { base, close: () => new Promise(r => http.close(r)) }
+}
+const auth = (clis = 'codex') => ({ authorization: `Bearer ${TOKEN}`, 'x-runner-clis': clis, 'content-type': 'application/json' })
+
+test('model ids map to a CLI and its model', () => {
+  assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-sonnet'), { cli: 'claude', model: 'sonnet' })
+  assert.deepEqual(runnerTarget('codex-cli', 'codex-cli'), { cli: 'codex' })
+})
+
+test('runner: wrong token is refused, offline runner fails fast, a polled job round-trips', async () => {
+  const s = await server()
+  try {
+    assert.equal((await fetch(`${s.base}/next`, { headers: { authorization: 'Bearer wrong' } })).status, 401)
+    assert.throws(() => runOnLocalRunner({ cli: 'codex', systemPrompt: '', prompt: 'hi', jsonMode: false }), /offline/)
+    assert.equal(getAvailableProviders()['codex-cli'], true)
+
+    // The runner polls first (heartbeat), then a job arrives while it waits.
+    const poll = fetch(`${s.base}/next`, { headers: auth() })
+    await new Promise(r => setTimeout(r, 50))
+    assert.equal(runnerStatus().online, true)
+    assert.throws(() => runOnLocalRunner({ cli: 'claude', systemPrompt: '', prompt: 'hi', jsonMode: false }), /no claude CLI/)
+    const answer = runOnLocalRunner({ cli: 'codex', systemPrompt: 'sys', prompt: 'say ok', jsonMode: true })
+    const job = await (await poll).json()
+    assert.equal(job.prompt, 'say ok')
+    await fetch(`${s.base}/result/${job.id}`, { method: 'POST', headers: auth(), body: JSON.stringify({ content: '{"ok":true}', usage: { inputTokens: 10, outputTokens: 2 } }) })
+    assert.deepEqual(await answer, { content: '{"ok":true}', usage: { inputTokens: 10, outputTokens: 2 } })
+
+    // A runner-side error reaches the caller; an unknown job id is 404.
+    const failing = assert.rejects(runOnLocalRunner({ cli: 'codex', systemPrompt: '', prompt: 'x', jsonMode: false }), /Mac runner: codex exited 1/)
+    const queued = await (await fetch(`${s.base}/next`, { headers: auth() })).json()
+    await fetch(`${s.base}/result/${queued.id}`, { method: 'POST', headers: auth(), body: JSON.stringify({ error: 'codex exited 1' }) })
+    await failing
+    assert.equal((await fetch(`${s.base}/result/nope`, { method: 'POST', headers: auth(), body: '{}' })).status, 404)
+
+    // No answer in time: the caller fails and the job leaves the queue.
+    await assert.rejects(runOnLocalRunner({ cli: 'codex', systemPrompt: '', prompt: 'slow', jsonMode: false }, 30), /did not answer/)
+    assert.equal(runnerStatus().queued, 0)
+  } finally {
+    resetLocalRunner()
+    await s.close()
+    delete process.env.LOCAL_RUNNER_TOKEN
+  }
+})
+
+test('runner routes are hidden when no token is configured', async () => {
+  const s = await server()
+  delete process.env.LOCAL_RUNNER_TOKEN
+  try { assert.equal((await fetch(`${s.base}/next`)).status, 404) } finally { await s.close() }
+})

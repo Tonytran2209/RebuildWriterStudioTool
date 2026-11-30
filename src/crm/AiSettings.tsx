@@ -101,7 +101,7 @@ function BackendRows({ status, onRecheck }: { status: BackendStatus | null; onRe
   </>
 }
 
-const API_KEY_NAMES: Record<AIProvider, string> = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", google: "GOOGLE_API_KEY", mistral: "MISTRAL_API_KEY", together: "TOGETHER_API_KEY", groq: "GROQ_API_KEY", deepseek: "DEEPSEEK_API_KEY" }
+const API_KEY_NAMES: Record<AIProvider, string> = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", google: "GOOGLE_API_KEY", mistral: "MISTRAL_API_KEY", together: "TOGETHER_API_KEY", groq: "GROQ_API_KEY", deepseek: "DEEPSEEK_API_KEY", "claude-cli": "LOCAL_RUNNER_TOKEN", "codex-cli": "LOCAL_RUNNER_TOKEN" }
 type PriceField = "inputUsdPerMillion" | "cachedInputUsdPerMillion" | "outputUsdPerMillion"
 
 /** Settings › AI Models in the demo layout: one box per provider, a switch per model. */
@@ -116,11 +116,23 @@ export function ModelsSettings({ config, onChange }: { config: AppConfig; onChan
   const speed = { fast: tr("Nhanh", "Fast"), medium: tr("Trung bình", "Medium"), slow: tr("Chậm", "Slow") }
   // Prices are edited on demand, keeping each model one row like the demo.
   const [editing, setEditing] = useState<string | null>(null)
+  const [runner, setRunner] = useState<BackendStatus["localRunner"] | null>(null)
+  const hasCli = providers.some(p => p.endsWith("-cli"))
+  useEffect(() => { if (hasCli) void pingRailway(RAILWAY_URL).then(s => setRunner(s.localRunner ?? null)) }, [hasCli])
+  const runnerDesc = (provider: string) => {
+    const cli = provider === "codex-cli" ? "codex" : "claude"
+    const state = !runner ? tr("đang kiểm tra…", "checking…")
+      : !runner.configured ? tr("chưa đặt LOCAL_RUNNER_TOKEN trên Railway", "LOCAL_RUNNER_TOKEN not set on Railway")
+      : !runner.online ? tr("runner trên Mac đang offline", "Mac runner offline")
+      : runner.clis.includes(cli) ? tr(`online · ${runner.running} đang chạy · ${runner.queued} chờ`, `online · ${runner.running} running · ${runner.queued} queued`)
+      : tr(`runner online nhưng Mac chưa có ${cli} CLI`, `runner online but no ${cli} CLI on the Mac`)
+    return <>{tr("Chạy qua local runner trên Mac", "Runs through the Mac local runner")} (<code>node scripts/local-runner.mjs</code>) · <b>{state}</b></>
+  }
   return <>{providers.map(provider => {
     const models = config.models.filter(m => m.provider === provider)
     const active = models.some(m => m.enabled)
     return <Sec key={provider} title={<span style={{ display: "flex", alignItems: "center", gap: 8 }}>{PROVIDER_LABELS[provider]?.label || provider}<span className={`tag t-${active ? "green" : "gray"}`}>{active ? "Active" : "Inactive"}</span></span>}
-      desc={<>API key: <code>{API_KEY_NAMES[provider as AIProvider]}</code> {tr("(đặt trong biến môi trường Railway)", "(set in Railway environment variables)")}</>}>
+      desc={provider.endsWith("-cli") ? runnerDesc(provider) : <>API key: <code>{API_KEY_NAMES[provider as AIProvider]}</code> {tr("(đặt trong biến môi trường Railway)", "(set in Railway environment variables)")}</>}>
       <div className="box">{models.map(m => {
         const p = m.pricing, usd = (v?: number) => v == null ? "–" : `$${v}`
         return <div key={m.id} className="box-row" style={{ flexWrap: "wrap" }}>

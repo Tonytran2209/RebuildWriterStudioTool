@@ -1,6 +1,6 @@
 import type { OutlineStructureSnapshot } from '../../shared/outlineStructures.ts';
 import type { ContentPlanSettings } from '../../shared/contentPlanSettings.ts';
-export type AIProvider = "anthropic" | "openai" | "google" | "mistral" | "together" | "groq" | "deepseek"
+export type AIProvider = "anthropic" | "openai" | "google" | "mistral" | "together" | "groq" | "deepseek" | "claude-cli" | "codex-cli"
 
 export interface AIModel {
   id: string

@@ -1,0 +1,31 @@
+# Mac CLI runner (Claude Code / Codex)
+
+Lets any workflow step use Claude Code CLI or Codex CLI on the owner's Mac instead of a paid API model.
+
+## How it works
+
+- Settings › AI Models lists "Claude Code (Mac CLI)" (`claude-cli-sonnet`, `claude-cli-opus`) and "Codex (Mac CLI)" (`codex-cli`). Turn one on, then pick it for any step in Settings › Workflow AI, like any other model.
+- When a step calls one of them, `generate()` (`backend/providers.ts`, `callLocalRunner`) puts the call in an in-memory queue (`backend/localRunner.ts`) and waits up to 20 minutes.
+- The Mac runs `npm run runner` (`scripts/local-runner.mjs`). It long-polls `GET /runner/next` over HTTPS (25 s per poll, which is also its heartbeat), runs the CLI, and posts `POST /runner/result/:id`. No port is opened on the Mac.
+- `/runner/*` uses its own bearer token `LOCAL_RUNNER_TOKEN` (32+ characters), outside the user-session auth. Without the token on Railway the routes answer 404.
+- Settings › AI Models shows the runner state from `/health` (`localRunner`: configured, online, CLIs, running, queued).
+
+## Safety on the Mac
+
+Prompts carry uploaded documents and Content Plan text, so the CLI must not be able to act on the machine:
+- every call runs in a fresh empty temp folder that is deleted afterwards;
+- Claude: `-p --output-format json --tools "" --strict-mcp-config` (no built-in tools, no MCP servers);
+- Codex: `exec --sandbox read-only --ignore-user-config --ignore-rules --ephemeral --disable apps --disable browser_use --disable computer_use`, plus an instruction not to run commands. Codex's read-only sandbox can still read files, so this relies on that instruction too.
+
+## Limits
+
+- `maxTokens`, `temperature`, reasoning effort and prompt-cache breakpoints do not apply. Callers that require complete JSON (G1, G2, reviews) still check and retry.
+- No token price: cost shows as N/A. Usage comes from the CLI's own report. Codex adds about 16k input tokens of its own instructions per call.
+- The Mac must stay awake and online during a batch. Offline, the call fails at once with "Mac runner is offline"; choose an API model for that step.
+- Subscription plans have usage windows. Check the Claude / ChatGPT terms before using a personal plan for production work.
+- SEO keyword research (web search) stays on an OpenAI API model.
+- shortcut: the queue is in memory. A backend restart fails the calls in flight; move it to Postgres if the backend runs more than one instance.
+
+## Monitoring
+
+No new sub-job: a runner call is an AI call inside an existing step, recorded by `monitoring.trackAI` with provider `claude-cli` / `codex-cli`.
