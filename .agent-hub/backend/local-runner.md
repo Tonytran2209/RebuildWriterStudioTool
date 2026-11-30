@@ -4,7 +4,7 @@ Lets any workflow step use Claude Code CLI or Codex CLI on the owner's Mac inste
 
 ## How it works
 
-- Settings › AI Models lists "Claude Code (Mac CLI)" (`claude-cli-sonnet`, `claude-cli-opus`) and "Codex (Mac CLI)" (`codex-cli`). Turn one on, then pick it for any step in Settings › Workflow AI, like any other model.
+- Settings › AI Models lists "Claude Code (Mac CLI)" (`claude-cli-sonnet`, `claude-cli-opus`, and Opus 5.5 at a fixed effort: `claude-cli-opus-5-5-low`, `-medium`, `-high`) and "Codex (Mac CLI)" (`codex-cli`). A trailing `-low|-medium|-high` becomes Claude Code `--effort`; a versioned family (`opus-5-5`) becomes the full model id `claude-opus-5-5` (`runnerTarget`). The Mac needs the updated `scripts/local-runner.mjs` (pull and restart `npm run runner`); an older runner ignores the effort and runs the CLI default. Turn one on, then pick it for any step in Settings › Workflow AI, like any other model.
 - When a step calls one of them, `generate()` (`backend/providers.ts`, `callLocalRunner`) puts the call in an in-memory queue (`backend/localRunner.ts`) and waits up to 20 minutes.
 - The Mac runs `npm run runner` (`scripts/local-runner.mjs`). It long-polls `GET /runner/next` over HTTPS (25 s per poll, which is also its heartbeat), runs the CLI, and posts `POST /runner/result/:id`. No port is opened on the Mac.
 - Online means a poll, heartbeat or result in the last 45 s. The runner sends `POST /runner/heartbeat` every 15 s apart from its workers, so long CLI calls never make it look offline. A call that finds the runner offline waits up to 2 minutes for it (a deploy restarts the backend and forgets the runner for a few seconds) before failing with "Mac runner is offline".
@@ -21,7 +21,7 @@ Prompts carry uploaded documents and Content Plan text, so the CLI must not be a
 
 ## Limits
 
-- `maxTokens`, `temperature`, reasoning effort and prompt-cache breakpoints do not apply. Callers that require complete JSON (G1, G2, reviews) still check and retry.
+- `maxTokens`, `temperature` and prompt-cache breakpoints do not apply; reasoning effort applies only through the Opus 5.5 Low/Medium/High choices. Callers that require complete JSON (G1, G2, reviews) still check and retry.
 - No token price: cost shows as N/A. Usage comes from the CLI's own report. Codex adds about 16k input tokens of its own instructions per call.
 - The Mac must stay awake and online during a batch. Offline, the call fails at once with "Mac runner is offline"; choose an API model for that step.
 - Subscription plans have usage windows. Check the Claude / ChatGPT terms before using a personal plan for production work.

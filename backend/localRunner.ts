@@ -9,7 +9,8 @@ import express from 'express';
  */
 export type RunnerCli = 'claude' | 'codex';
 /** `web`: the only tool a job may get is web search (SEO research); every other job runs with no tools. */
-export interface RunnerJob { id: string; cli: RunnerCli; model?: string; systemPrompt: string; prompt: string; jsonMode: boolean; web?: boolean }
+export type RunnerEffort = 'low' | 'medium' | 'high';
+export interface RunnerJob { id: string; cli: RunnerCli; model?: string; effort?: RunnerEffort; systemPrompt: string; prompt: string; jsonMode: boolean; web?: boolean }
 export interface RunnerResult { content: string; usage?: { inputTokens: number; outputTokens: number; cachedInputTokens?: number }; error?: string }
 
 const ONLINE_MS = 45_000;
@@ -30,11 +31,19 @@ export function runnerStatus() {
   return { configured: runnerConfigured(), online, clis: online ? lastClis : [], queued: queue.length, running: pending.size - queue.length };
 }
 
-/** `claude-cli-sonnet` → claude / sonnet, `codex-cli` → codex / CLI default model. */
-export function runnerTarget(provider: string, modelId: string): { cli: RunnerCli; model?: string } {
+/**
+ * `claude-cli-sonnet` → claude / sonnet, `codex-cli` → codex / CLI default model,
+ * `claude-cli-opus-5-5-high` → claude / claude-opus-5-5 with `--effort high` (a trailing -low/-medium/-high is the effort).
+ */
+export function runnerTarget(provider: string, modelId: string): { cli: RunnerCli; model?: string; effort?: RunnerEffort } {
   const cli: RunnerCli = provider === 'codex-cli' ? 'codex' : 'claude';
-  const model = modelId.replace(/^(claude|codex)-cli-?/, '');
-  return { cli, ...(model ? { model } : {}) };
+  let model = modelId.replace(/^(claude|codex)-cli-?/, '');
+  const effortMatch = cli === 'claude' ? /^(.+)-(low|medium|high)$/.exec(model) : null;
+  const effort = effortMatch?.[2] as RunnerEffort | undefined;
+  if (effortMatch) model = effortMatch[1];
+  // A versioned family ("opus-5-5") is a full Claude model id; bare aliases ("opus", "sonnet") stay aliases.
+  if (cli === 'claude' && /^(opus|sonnet|haiku|fable)-\d/.test(model)) model = `claude-${model}`;
+  return { cli, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
 export async function runOnLocalRunner(input: Omit<RunnerJob, 'id'>, options: { timeoutMs?: number; graceMs?: number } = {}): Promise<RunnerResult> {

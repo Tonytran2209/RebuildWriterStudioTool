@@ -64,6 +64,8 @@ async function callClaude(job, dir) {
   const tools = job.web ? ['--tools', 'WebSearch', '--allowedTools', 'WebSearch'] : ['--tools', ''];
   const args = ['-p', '--output-format', 'json', ...tools, '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--setting-sources', '', '--system-prompt', job.systemPrompt || 'You are a precise writing assistant.'];
   if (job.model) args.push('--model', job.model);
+  // Claude Code reasoning effort (low | medium | high), set by the model choice in Settings.
+  if (job.effort) args.push('--effort', job.effort);
   const parsed = JSON.parse(await run(BIN.claude, args, job.prompt, dir));
   if (parsed.is_error) throw new Error(String(parsed.result ?? 'Claude returned an error').slice(0, 400));
   const u = parsed.usage ?? {};
@@ -111,7 +113,7 @@ async function worker(n) {
     let body;
     try {
       body = await (job.cli === 'codex' ? callCodex : callClaude)(job, dir);
-      console.log(`[${n}] ${job.cli}${job.model ? ':' + job.model : ''} done in ${Math.round((Date.now() - started) / 1000)}s · out ${body.usage.outputTokens} tok`);
+      console.log(`[${n}] ${job.cli}${job.model ? ':' + job.model : ''}${job.effort ? '/' + job.effort : ''} done in ${Math.round((Date.now() - started) / 1000)}s · out ${body.usage.outputTokens} tok`);
     } catch (error) {
       body = { error: error.message };
       console.error(`[${n}] ${job.cli} failed: ${error.message}`);

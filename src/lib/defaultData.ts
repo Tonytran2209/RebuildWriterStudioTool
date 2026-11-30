@@ -38,6 +38,10 @@ export const DEFAULT_MODELS: AIModel[] = [
   // Mac CLI (local runner): billed to the owner's Claude / ChatGPT subscription, so no token price.
   { id: 'claude-cli-sonnet', name: 'Claude Sonnet (Mac CLI)', provider: 'claude-cli', description: 'Claude Code CLI trên máy Mac qua local runner; dùng gói Claude của bạn.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
   { id: 'claude-cli-opus', name: 'Claude Opus (Mac CLI)', provider: 'claude-cli', description: 'Claude Code CLI với model Opus trên máy Mac qua local runner.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
+  // Opus 5.5 at a fixed Claude Code effort (--effort): Low is fastest and uses the least of the plan, High thinks longest.
+  { id: 'claude-cli-opus-5-5-low', name: 'Claude Opus 5.5 · Low (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận Low: nhanh nhất, tốn ít hạn mức gói nhất.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
+  { id: 'claude-cli-opus-5-5-medium', name: 'Claude Opus 5.5 · Medium (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận Medium: cân bằng tốc độ và độ kỹ.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
+  { id: 'claude-cli-opus-5-5-high', name: 'Claude Opus 5.5 · High (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận High: kỹ nhất, chậm nhất, tốn hạn mức gói nhiều nhất.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
   { id: 'codex-cli', name: 'Codex (Mac CLI)', provider: 'codex-cli', description: 'Codex CLI trên máy Mac qua local runner (model mặc định của Codex); dùng gói ChatGPT của bạn.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
 ];
 
