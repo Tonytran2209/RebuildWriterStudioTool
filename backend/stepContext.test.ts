@@ -20,3 +20,10 @@ test('KB excerpts keep the evidence-rule section next to the sections that match
 test('a short document is sent whole', () => {
   assert.equal(selectRelevantContent({ content: 'short KB' }, 'anything here'), 'short KB')
 })
+
+test('approved claims (the fact sheet) are sent whole, other Evidence is excerpted', async () => {
+  const { sentWhole } = await import('./stepContext.ts');
+  assert.equal(sentWhole({ role: 'KNOWLEDGE_BASE', document: { knowledgeMetadata: { type: 'approved_claim' } } }), true);
+  assert.equal(sentWhole({ role: 'KNOWLEDGE_BASE', document: { knowledgeMetadata: { type: 'client_insight' } } }), false);
+  assert.equal(sentWhole({ role: 'BRAND_CONTEXT', document: {} }), true);
+});

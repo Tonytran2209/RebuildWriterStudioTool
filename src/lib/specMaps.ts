@@ -8,7 +8,7 @@ export const SPEC_MAP_INSTRUCTION = [
   'Map fields of articleSpec: pageTypeReason = one sentence on why that page type wins for this query (what ranking pages and searchers show).',
   'brandAssets = brand assets from Brand context and the Knowledge Base worth showing (a case, a number, a USP, a product, a method), each with "use" = which part of the article and how (for example "comparison section: as the third option with its price model"). Only assets present in the supplied documents.',
   'entityMap = the key entities with their attributes (facts a reader expects about each) and related = other entities in this list it connects to.',
-  'citations = one entry per citationTargets statement: statement (same text), source (the supplied document or evidence it rests on), entity (the organisation, product or concept it is attributed to).',
+  'citations = one entry per citationTargets statement: statement (same text), source (the name of the supplied Knowledge Base document it rests on, never "research", "market data" or a website), entity (the organisation, product or concept it is attributed to).',
   'metaDescription = 140-160 characters, contains the primary query, says what the reader gets. schemaTypes = schema.org types that fit this page (for example Article, FAQPage, ItemList, HowTo, Service).',
 ].join('\n');
 
@@ -35,7 +35,7 @@ export function specMapFields(raw: any): Partial<ArticleSpec> {
     pageTypeReason: text(raw?.pageTypeReason, 300) || undefined,
     brandAssets: objects(raw?.brandAssets, 10).map(item => ({ asset: text(item.asset, 200), use: text(item.use, 200) })).filter(item => item.asset),
     entityMap: objects(raw?.entityMap, 15).map(item => ({ name: text(item.name, 120), attributes: strings(item.attributes, 6, 150), related: strings(item.related, 6, 120) })).filter(item => item.name),
-    citations: objects(raw?.citations, 8).map(item => ({ statement: text(item.statement, 300), source: text(item.source, 200), entity: text(item.entity, 120) })).filter(item => item.statement),
+    citations: objects(raw?.citations, 8).map(item => ({ statement: text(item.statement, 300), source: text(item.source, 200), entity: text(item.entity, 120) })).filter(item => item.statement && item.source),
     metaDescription: text(raw?.metaDescription, 200) || undefined,
     schemaTypes: strings(raw?.schemaTypes, 5, 40),
   };

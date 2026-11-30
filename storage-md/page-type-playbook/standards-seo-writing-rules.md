@@ -135,7 +135,7 @@ Thứ tự cuối bài: section F (T1/T3) → **FAQ là H2 cuối cùng của ou
 | `R-END1` | MUST | Phần kết theo `conclusionHeading` và ngân sách từ trong Gate Settings: nêu bước tiếp theo cụ thể, rồi kênh liên hệ có bằng chứng được duyệt trong fact sheet. Thiếu kênh nào thì bỏ kênh đó. Không mở đầu bằng "In conclusion". |
 | `R-E1` | MUST | Mỗi bài có ≥3 chi tiết kinh nghiệm thực tế (rủi ro, chi phí làm lại, thời điểm duyệt, lỗi khách hay gặp). Ví dụ: "Corrections requested after animation has started are paid for twice." |
 | `R-E2` | MUST | Con số nào cũng có trong Domain Knowledge. Không có thì không viết (§0.4). |
-| `R-GEO1` | MUST | Đoạn đầu mỗi section là một câu khẳng định ngắn, trích nguyên văn được. Các câu trong `citationTargets` của Article Spec xuất hiện ở section đã được gán. |
+| `R-GEO1` | MUST | Đoạn đầu mỗi section là một câu khẳng định ngắn, trích nguyên văn được. Câu trong `citationTargets` có tài liệu Domain Knowledge chứng minh thì đặt ở section đã được gán. Câu không có tài liệu chứng minh thì viết lại thành câu giải thích chung, không gán cho nguồn nào, hoặc bỏ. MUST NOT gán một nhận định cho "research", "studies", "experts" hay "the market" khi không có tài liệu cụ thể. |
 | `R-GEO2` | SHOULD | Thông tin so sánh đưa vào bảng và bullet có nhãn. Khi trả lời thì nêu tên thực thể cụ thể (tên công ty, khoảng giá kèm đơn vị nếu có trong Domain Knowledge). |
 
 ## 10. Độ dài

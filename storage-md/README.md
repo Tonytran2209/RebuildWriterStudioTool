@@ -18,7 +18,7 @@ Tên thương hiệu trong toàn bộ tài liệu là **F.Learning**, theo brand
 | --- | --- | --- | --- |
 | `positioning-brand-foundation.md` | `positioning` | Brand context (gửi nguyên văn) | G1, G2, G3 |
 | `brand-voice.md` | `brand_voice` | Brand context (gửi nguyên văn) | G1, G2, G3 |
-| `fact-sheet-approved-claims.md` | `approved_claim` | Evidence | G1, G2, G3 |
+| `fact-sheet-approved-claims.md` | `approved_claim` | Evidence (gửi nguyên văn) | G1, G2, G3 |
 | `client-insight-library.md` | `client_insight` | Evidence | G1, G2, G3 |
 | `concept-framework.md` | `framework` | Evidence | G1, G2, G3 |
 | `services-industries-terminology.md` | `reference` | Evidence | G1, G2, G3 |

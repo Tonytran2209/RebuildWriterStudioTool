@@ -61,3 +61,8 @@ test('G1 receives the page type chosen for the batch', async () => {
   assert.match(line, /articleSpec\.pageType must name this page type/);
   assert.equal(batchPageTypeInstruction(null), '');
 });
+
+test('citations without a source document are dropped', () => {
+  const fields = specMapFields({ citations: [{ statement: 'A', source: 'fact sheet', entity: 'F.Learning' }, { statement: 'B', source: '', entity: 'market' }] });
+  assert.deepEqual(fields.citations?.map(item => item.statement), ['A']);
+});

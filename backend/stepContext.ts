@@ -239,11 +239,20 @@ export function selectRelevantContent(document: Pick<StoredDocument, 'structured
     .join('\n\n');
 }
 
+/**
+ * Documents sent whole instead of excerpted: every instruction role and Brand context, plus approved claims
+ * (the fact sheet), which an article needs complete: clients, case studies and process facts rarely share
+ * words with the topic, so an excerpt drops them.
+ */
+export function sentWhole(item: { role: string; document: { knowledgeMetadata?: { type?: string } } }) {
+  return WHOLE_ROLES.has(item.role) || item.document.knowledgeMetadata?.type === 'approved_claim';
+}
+
 export async function resolveStepContext(stepNumber: number, query = '', articleId?: string): Promise<StepContextResult> {
   const resolved = await resolveDocuments(stepNumber, articleId);
   if (!query.trim()) return buildResult(stepNumber, resolved);
   // Playbooks, Standards and Brand context go whole; only Evidence and the plan are excerpted.
-  return buildResult(stepNumber, resolved.map(item => WHOLE_ROLES.has(item.role) ? item : ({
+  return buildResult(stepNumber, resolved.map(item => sentWhole(item) ? item : ({
     ...item,
     document: { ...item.document, content: selectRelevantContent(item.document, query) },
   })));
