@@ -121,7 +121,7 @@ Link nội bộ chỉ lấy từ danh sách trang được duyệt (Website Inve
 | `R-F5` | MUST | Disclosure (T2/T4), in nghiêng, ở cuối đoạn mở bài cuối cùng: *Disclosure: F.Learning publishes this article and is listed first; the list is not a ranking, and the other companies were profiled from their own websites and public sources at the time of writing, so confirm current details directly.* |
 | `R-F6` | MUST NOT | Tự gọi F là "the best", "#1" hay "top-rated" bằng giọng của bài. Rating có nguồn ("5.0 on Clutch") thì được. |
 | `R-C1` | MUST | Thông tin đối thủ chỉ lấy từ Competitor profiles (Domain Knowledge). Mỗi đối thủ có một "Best fit for" riêng. MUST NOT nói xấu hay so sánh hạ thấp. |
-| `R-C2` | MUST | Rating ghi rõ nguồn và thang: "5.0 on Clutch", không viết "5.0+". |
+| `R-C2` | MUST | Rating ghi rõ nguồn và thang: "5.0 on Clutch", không viết "5.0+". Chỉ dùng rating có trong Domain Knowledge, và chỉ trong văn bản, không đặt trong heading. Heading không chứa số liệu, rating, tên trang review, giải thưởng hay kết quả của khách hàng. |
 
 ## 9. FAQ, kết bài, E-E-A-T, GEO
 

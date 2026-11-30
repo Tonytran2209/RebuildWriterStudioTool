@@ -6,7 +6,7 @@ import { CHUNK_MAX_TOKENS, CONTENT_PLAN_CLASSIFIER_VERSION, classifierPrompt, it
 import { normalizeContentPlanSettings, type ContentPlanSettings } from '../shared/contentPlanSettings.ts';
 import { convertStepRunsToTelemetryStages, sendArticleRunTelemetry } from "./telemetry.ts";
 import { outlineReviewInstruction } from '../src/lib/outlineQuality.ts';
-import { readOutlineStructures, resolveOutlineSelection, outlineSelectionUpdates, outlineStructurePrompt, validateOutlineStructure, buildOutlineTask, normalizeHeadingLevels, outlineWordTarget, sectionTargetWords, isParentSection } from '../shared/outlineStructures.ts';
+import { readOutlineStructures, resolveOutlineSelection, outlineSelectionUpdates, outlineStructurePrompt, validateOutlineStructure, buildOutlineTask, normalizeHeadingLevels, outlineWordTarget, sectionTargetWords, isParentSection, unsupportedHeadingClaims, headingClaimErrors, HEADING_CLAIM_RULE } from '../shared/outlineStructures.ts';
 import "dotenv/config"
 import { authProvider, AuthService, AuthError } from "./authService.ts"
 import { postgresAuthRouter, assertAuthConfig, appOrigin } from "./authRoutes.ts"
@@ -2596,18 +2596,21 @@ async function runBatchArticle(
         await rejectOutline(["Step 2 outline returned no usable section."])
       if (!batchOutlineHasEvidence(sections))
         await rejectOutline(["Batch outline has no evidence quote verified against the supplied sources. Draft generation was stopped before semantic QC."])
-      let structureErrors = validateOutlineStructure(sections, article.outlineStructure)
+      // Required headings in order, and no heading stating a fact its section's KB evidence does not contain.
+      const outlineErrors = (list: any[]) => [...validateOutlineStructure(list, article.outlineStructure), ...headingClaimErrors(unsupportedHeadingClaims(list))]
+      let structureErrors = outlineErrors(sections)
       // One targeted fix: the AI returns the whole outline again with the missing required headings placed in order.
       if (structureErrors.length) {
         const fix = await outlineCall([
           outlinePrompt,
-          `STRUCTURE CHECK FAILED for your outline:\n${structureErrors.join("\n")}`,
+          `OUTLINE CHECK FAILED for your outline:\n${structureErrors.join("\n")}`,
           `YOUR OUTLINE: ${JSON.stringify(sections.map((section: any) => ({ heading: section.heading, level: section.level, targetWords: section.targetWords, notes: section.notes })))}`,
           "Return the complete corrected outline: every section in order, each required heading at its required level and position (replace [X]-style placeholders with real values), and the sections under it. Keep sections that were already right.",
+          HEADING_CLAIM_RULE,
           'Return only {"evidenceRegistry":{...},"sections":[...]}.',
         ].join("\n\n"), "recovery")
         const fixed = renumber(normalizeOutline(parseJsonObject(fix.content)))
-        const fixedErrors = validateOutlineStructure(fixed, article.outlineStructure)
+        const fixedErrors = outlineErrors(fixed)
         if (fixed.length && batchOutlineHasEvidence(fixed) && fixedErrors.length < structureErrors.length) {
           sections = fixed
           structureErrors = fixedErrors
@@ -2677,7 +2680,7 @@ async function runBatchArticle(
         article.introductionBudget,
         conclusionHeadingOf(article),
       )
-      const verifiedOutline = batchVerifiedOutline(article.outline ?? [])
+      let verifiedOutline = batchVerifiedOutline(article.outline ?? [])
       let response: any = null
       const initialDraftResponses: any[] = []
       let assembled: { draft: string; evidenceUsage: Record<string, string[]>; parsed: any }
@@ -3006,11 +3009,56 @@ async function runBatchArticle(
         checks,
       }
       const missingEvidence = Object.keys(verifiedOutline.evidenceRegistry).length === 0 && semantic.some((item: any) => item.id === "evidence-support" && item.status !== "pass")
+      /**
+       * G3 heading fix: headings the checker or the evidence finding flags as stating an unsourced fact are reworded
+       * (outline fix schema, same required-heading rules as G2), saved on the outline and swapped in the draft.
+       * Returns the updated draft, or null when nothing was flagged or the fix was unusable.
+       */
+      const rewordUnsupportedHeadings = async (findings: any[]): Promise<string | null> => {
+        const evidenceFinding = findings.filter((item: any) => item.id === "evidence-support" && item.status === "fail")
+          .map((item: any) => `${item.reason ?? ""} ${item.location ?? ""} ${item.evidence ?? ""}`.toLocaleLowerCase()).join(" ")
+        const flagged = new Map(unsupportedHeadingClaims(article.outline ?? []).map((claim) => [claim.id, claim]))
+        if (evidenceFinding) for (const section of article.outline ?? []) {
+          if (!flagged.has(section.id) && (evidenceFinding.includes(String(section.heading).toLocaleLowerCase()) || evidenceFinding.includes(String(section.id).toLocaleLowerCase())) && unsupportedHeadingClaims([{ ...section, evidence: [] }]).length)
+            flagged.set(section.id, { id: section.id, heading: section.heading, tokens: [] })
+        }
+        if (!flagged.size) return null
+        const response = await runBatchModel(article, 4, [
+          "Reword only the outline headings listed below so they state the topic without the unsourced fact. Keep each heading's meaning, level, leading number and its required-heading pattern. Do not change any other section.",
+          HEADING_CLAIM_RULE,
+          `HEADINGS TO REWORD: ${JSON.stringify([...flagged.values()].map((claim) => ({ id: claim.id, heading: claim.heading, unsourced: claim.tokens })))}`,
+          `REQUIRED HEADINGS OF THE STRUCTURE: ${JSON.stringify(article.outlineStructure?.requiredHeadings ?? [])}`,
+          'Return only {"sections":[{"id","heading","notes","keywords","searchIntent","rationale"}]} with one entry per listed heading; copy notes, keywords, searchIntent and rationale unchanged.',
+        ].join("\n\n"), true, GATE_REVIEW_MAX_TOKENS, outlineFixJsonSchema, "recovery", { skipDocumentContext: true, requireCompleteJson: true })
+        draftResponses.push(response)
+        if (!isCompleteJsonObject(response.content)) return null
+        const fix = parseJsonObject(response.content)
+        const onlyFlagged = { sections: (Array.isArray(fix?.sections) ? fix.sections : []).filter((section: any) => flagged.has(String(section?.id))) }
+        const outline = applyOutlineFix(article, onlyFlagged)
+        if (!outline || unsupportedHeadingClaims(outline).length >= flagged.size) return null
+        const renamed = (article.outline ?? []).map((section: any, index: number) => ({ before: section.heading, after: outline[index].heading, level: section.level }))
+          .filter((change: any) => change.before !== change.after)
+        if (!renamed.length) return null
+        let draft = assembledDraft
+        for (const change of renamed) {
+          const marks = "#".repeat(change.level === "h4" ? 4 : change.level === "h3" ? 3 : 2)
+          draft = draft.split("\n").map((line: string) => line.trim() === `${marks} ${change.before}`.trim() ? `${marks} ${change.after}` : line).join("\n")
+        }
+        article = await saveStepCheckpoint(article, { outline, outlineScannedAt: new Date().toISOString() })
+        verifiedOutline = batchVerifiedOutline(article.outline ?? [])
+        return draft
+      }
       // Settings › Workflow rules (G3) "Max fix rounds after AI Review"; each round is one fix and one re-check.
       for (let round = 0; round < gateParams.draftFixRounds && (report.status === "fail" || report.checks.some(blocksPublication)) && !missingEvidence; round += 1) {
         const semanticFindings = semantic.filter(
           (item: any) => item.status !== "pass",
         )
+        // Headings are frozen for the draft repair, so an unsourced fact inside a heading is reworded here first.
+        const headingFix = await rewordUnsupportedHeadings(semanticFindings)
+        if (headingFix) {
+          assembledDraft = headingFix
+          assembled = { ...assembled, draft: headingFix, parsed: assembled.parsed }
+        }
         const semanticRepair = await runBatchModel(
           article,
           4,

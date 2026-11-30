@@ -141,3 +141,23 @@ test('Editorial runs G1–G3 like SEO: no outline-approval stop, angle checks in
   const guards = readFileSync(new URL('../src/lib/workflowGuards.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(guards, /editorialApproval/);
 });
+test('headings: ratings, figures and review sites need a KB quote in their own section; counts, numbering and years do not', async () => {
+ const { headingClaimTokens, unsupportedHeadingClaims, headingClaimErrors, buildOutlineTask: task } = await import('../shared/outlineStructures.ts');
+ assert.deepEqual(headingClaimTokens('2. Experience, Clients and a 5.0 Clutch Rating').sort(), ['5.0', 'Clutch'].sort());
+ assert.deepEqual(headingClaimTokens('Types of Medical Animation with 10 Examples in 2026'), []);
+ assert.deepEqual(headingClaimTokens('3. Visual Format Choices Guided by the Learning Task'), []);
+ assert.ok(headingClaimTokens('How IntelyCare Reached 15,000 Professionals').includes('15,000'));
+ assert.ok(headingClaimTokens('A 30% Cheaper Route').includes('30%'));
+ const unsourced = [{ id: 's1', heading: '2. Experience and a 5.0 Clutch Rating', evidence: [{ role: 'rules', quote: 'Rating goes with its source: 5.0 on Clutch' }] }];
+ const claims = unsupportedHeadingClaims(unsourced);
+ assert.equal(claims.length, 1, 'a Standards example is not evidence');
+ assert.match(headingClaimErrors(claims)[0], /5\.0, Clutch/);
+ assert.deepEqual(unsupportedHeadingClaims([{ ...unsourced[0], evidence: [{ role: 'kb', quote: 'F.Learning is rated 5.0 on Clutch (2026).' }] }]), []);
+ assert.match(task({ spec: {}, direction: {}, structure: null }), /HEADINGS CARRY NO UNSOURCED FACTS/);
+});
+test('G3 can reword a heading with an unsourced fact before the draft repair; G2 checks heading facts with the structure', () => {
+ const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+ assert.match(source, /const outlineErrors = \(list: any\[\]\) => \[\.\.\.validateOutlineStructure\(list, article\.outlineStructure\), \.\.\.headingClaimErrors\(unsupportedHeadingClaims\(list\)\)\]/);
+ assert.match(source, /const headingFix = await rewordUnsupportedHeadings\(semanticFindings\)/);
+ assert.match(source, /outlineFixJsonSchema, "recovery", \{ skipDocumentContext: true, requireCompleteJson: true \}/);
+});

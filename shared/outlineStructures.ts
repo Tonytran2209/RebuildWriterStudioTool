@@ -130,10 +130,48 @@ export const OUTLINE_RESPONSE_CONTRACT = [
   'Do not quote Rules or Standards as evidence: put the codes of the rules that govern a section (for example R-P3) in its ruleRefs; the platform attaches the rule text.',
   'Knowledge Base supplies factual claims. Current activity Content Plan supplies topic and keywords. The frozen selected MD structure supplies layout. Preserve the Article Spec and declared missing evidence.',
 ].join('\n');
+/** Platform rule: a heading states a topic, never an unsourced fact (checked by `unsupportedHeadingClaims`). */
+export const HEADING_CLAIM_RULE = 'HEADINGS CARRY NO UNSOURCED FACTS (platform contract): a heading never contains a figure, rating, review-site name, award or client result (for example "5.0 on Clutch", "15,000 learners", "30% cheaper") unless the exact figure appears in a Knowledge Base quote attached to that same section. Put sourced facts in the section notes with their quote. Playbook placeholders such as [rating] are filled only from Knowledge Base; otherwise leave that part out of the heading.';
+
+/**
+ * Concrete facts in a heading: decimals (5.0), percentages, money, large numbers, review sites and superlative badges.
+ * A leading "1." number, small counts ("10 Examples") and years are not facts.
+ */
+export function headingClaimTokens(heading: string): string[] {
+  const text = String(heading ?? '').replace(/^\s*\d+[.)]\s+/, '');
+  const found = [
+    ...text.matchAll(/\b\d+\.\d+\b/g),
+    ...text.matchAll(/\d+(?:[.,]\d+)?\s*%/g),
+    ...text.matchAll(/[$€£]\s?\d[\d,.]*\s*[kKmMbB]?\b/g),
+    ...text.matchAll(/\b\d{1,3}(?:,\d{3})+\b|\b\d{5,}\b|\b(?!(?:19|20)\d{2}\b)\d{4}\b/g),
+    ...text.matchAll(/\b(?:clutch|trustpilot|goodfirms|g2|capterra)\b/gi),
+    ...text.matchAll(/\b(?:top-rated|award-winning|best-rated|number one)\b|#1\b/gi),
+  ].map(match => match[0].trim());
+  return [...new Set(found)];
+}
+
+/** Sections whose heading states a fact that no Knowledge Base quote of that section contains. */
+export function unsupportedHeadingClaims(sections: Array<{ id?: string; heading: string; evidence?: Array<{ quote?: string; role?: string }> }>) {
+  const plain = (value: string) => value.toLocaleLowerCase().replace(/\s+/g, ' ');
+  return sections.flatMap(section => {
+    const tokens = headingClaimTokens(section.heading);
+    if (!tokens.length) return [];
+    const quotes = plain((section.evidence ?? []).filter(item => item?.role === 'kb').map(item => String(item?.quote ?? '')).join(' \n '));
+    const missing = tokens.filter(token => !quotes.includes(plain(token)));
+    return missing.length ? [{ id: String(section.id ?? ''), heading: section.heading, tokens: missing }] : [];
+  });
+}
+
+/** Readable outline errors for unsupported heading facts (same wording at G2 and in the G3 heading fix). */
+export function headingClaimErrors(claims: ReturnType<typeof unsupportedHeadingClaims>) {
+  return claims.map(claim => `Heading states a fact without Knowledge Base evidence in its section: "${claim.heading}" (${claim.tokens.join(', ')}). Remove it from the heading or attach the KB quote.`);
+}
+
 /** Platform rule for outline size: the AI decides the number and depth of sections; nothing in code or Settings sets a quota. */
 export const OUTLINE_SIZE_CONTRACT = [
   'SECTION COUNT AND DEPTH (platform contract): you decide how many sections this topic needs and how deep each part goes (H2, H3, H4). The platform sets no fixed number. Section counts in the Playbook are references, not quotas: add, merge or drop optional sections by what the reader needs, but keep every required heading in its order and level.',
   'Use H3 only under an H2 and H4 only under an H3. A parent section with children gets a short lead-in; its substance goes to the children.',
+  HEADING_CLAIM_RULE,
   'targetWords: the English words of that section\'s own prose, excluding its child sections. Follow the Playbook\'s word estimates for the part (split a parent estimate across its children). The article length is the sum of these values plus the introduction and closing, so set them for the full Playbook format.',
 ].join('\n');
 export function buildOutlineTask(input: { spec: unknown; direction: unknown; structure?: OutlineStructureSnapshot | null }) {
