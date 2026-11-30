@@ -19,7 +19,17 @@ import path from 'node:path';
 const BASE = (process.env.RUNNER_URL ?? '').replace(/\/$/, '');
 const TOKEN = process.env.LOCAL_RUNNER_TOKEN ?? '';
 const CONCURRENCY = Math.max(1, Math.min(5, Number(process.env.RUNNER_CONCURRENCY) || 2));
-const BIN = { claude: process.env.CLAUDE_BIN || 'claude', codex: process.env.CODEX_BIN || 'codex' };
+/** Claude Desktop ships Claude Code inside its support folder; use the newest copy when `claude` is not on PATH. */
+function desktopClaude() {
+  const root = path.join(os.homedir(), 'Library/Application Support/Claude/claude-code');
+  try {
+    const found = fs.readdirSync(root).flatMap(v => { try { return fs.readdirSync(path.join(root, v)).map(h => path.join(root, v, h, 'claude.app/Contents/MacOS/claude')); } catch { return []; } })
+      .filter(f => fs.existsSync(f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    return found[0];
+  } catch { return undefined; }
+}
+const onPath = bin => spawnSync(bin, ['--version'], { stdio: 'ignore' }).status === 0;
+const BIN = { claude: process.env.CLAUDE_BIN || (onPath('claude') ? 'claude' : desktopClaude() || 'claude'), codex: process.env.CODEX_BIN || 'codex' };
 const CALL_TIMEOUT_MS = 18 * 60_000;
 
 if (!BASE || TOKEN.length < 32) {
@@ -27,8 +37,10 @@ if (!BASE || TOKEN.length < 32) {
   process.exit(1);
 }
 
-const clis = Object.entries(BIN).filter(([, bin]) => spawnSync(bin, ['--version'], { stdio: 'ignore' }).status === 0).map(([name]) => name);
-if (!clis.length) { console.error('Neither claude nor codex CLI was found on PATH.'); process.exit(1); }
+// A CLI counts only when it is installed and signed in, so the backend never sends it work it cannot do.
+const signedIn = { claude: bin => /"loggedIn":\s*true/.test(spawnSync(bin, ['auth', 'status'], { encoding: 'utf8' }).stdout ?? ''), codex: bin => spawnSync(bin, ['login', 'status'], { encoding: 'utf8' }).status === 0 };
+const clis = Object.entries(BIN).filter(([name, bin]) => onPath(bin) && signedIn[name](bin)).map(([name]) => name);
+if (!clis.length) { console.error('No signed-in claude or codex CLI found. Run `claude auth login` or `codex login` first.'); process.exit(1); }
 console.log(`Writer Studio runner → ${BASE} · CLIs: ${clis.join(', ')} · ${CONCURRENCY} at a time`);
 
 const headers = { authorization: `Bearer ${TOKEN}`, 'x-runner-clis': clis.join(','), 'content-type': 'application/json' };
@@ -48,7 +60,7 @@ function run(bin, args, input, cwd) {
 }
 
 async function callClaude(job, dir) {
-  const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--system-prompt', job.systemPrompt || 'You are a precise writing assistant.'];
+  const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--setting-sources', '', '--system-prompt', job.systemPrompt || 'You are a precise writing assistant.'];
   if (job.model) args.push('--model', job.model);
   const parsed = JSON.parse(await run(BIN.claude, args, job.prompt, dir));
   if (parsed.is_error) throw new Error(String(parsed.result ?? 'Claude returned an error').slice(0, 400));

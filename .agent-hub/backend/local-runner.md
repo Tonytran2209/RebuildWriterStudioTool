@@ -8,13 +8,14 @@ Lets any workflow step use Claude Code CLI or Codex CLI on the owner's Mac inste
 - When a step calls one of them, `generate()` (`backend/providers.ts`, `callLocalRunner`) puts the call in an in-memory queue (`backend/localRunner.ts`) and waits up to 20 minutes.
 - The Mac runs `npm run runner` (`scripts/local-runner.mjs`). It long-polls `GET /runner/next` over HTTPS (25 s per poll, which is also its heartbeat), runs the CLI, and posts `POST /runner/result/:id`. No port is opened on the Mac.
 - `/runner/*` uses its own bearer token `LOCAL_RUNNER_TOKEN` (32+ characters), outside the user-session auth. Without the token on Railway the routes answer 404.
+- The runner offers a CLI only when it is installed and signed in (`claude auth status`, `codex login status`). Without `claude` on PATH it uses the newest Claude Code bundled with Claude Desktop (`~/Library/Application Support/Claude/claude-code/<version>/<hash>/claude.app/Contents/MacOS/claude`); that copy needs its own `claude auth login --claudeai`. `CLAUDE_BIN` / `CODEX_BIN` override the paths.
 - Settings › AI Models shows the runner state from `/health` (`localRunner`: configured, online, CLIs, running, queued).
 
 ## Safety on the Mac
 
 Prompts carry uploaded documents and Content Plan text, so the CLI must not be able to act on the machine:
 - every call runs in a fresh empty temp folder that is deleted afterwards;
-- Claude: `-p --output-format json --tools "" --strict-mcp-config` (no built-in tools, no MCP servers);
+- Claude: `-p --output-format json --tools "" --strict-mcp-config --no-session-persistence --disable-slash-commands --setting-sources ""` (no built-in tools, MCP servers, skills, saved sessions or personal settings and hooks);
 - Codex: `exec --sandbox read-only --ignore-user-config --ignore-rules --ephemeral --disable apps --disable browser_use --disable computer_use`, plus an instruction not to run commands. Codex's read-only sandbox can still read files, so this relies on that instruction too.
 
 ## Limits
