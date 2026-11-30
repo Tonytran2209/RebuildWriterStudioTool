@@ -344,9 +344,11 @@
 .crm{width:100%}
 .crm .embed{flex:1;min-height:0;overflow-y:auto}
 .crm .crm-draft{font-size:14px;line-height:1.7;max-width:720px}
-.crm .crm-draft h1{font-size:20px;margin:0 0 12px;line-height:1.3}
-.crm .crm-draft h2{margin:24px 0 6px;font-size:15px}
-.crm .crm-draft h3{margin:16px 0 4px;font-size:13px}
+.crm .crm-draft :is(h1,h2,h3,h4){line-height:1.3}
+.crm .crm-draft h1{margin:0 0 16px}
+.crm .crm-draft h2{margin:32px 0 8px}
+.crm .crm-draft h3{margin:24px 0 6px}
+.crm .crm-draft h4{margin:16px 0 4px}
 .crm .crm-draft table{border-collapse:collapse;margin:12px 0}
 .crm .crm-draft th,.crm .crm-draft td{border:1px solid var(--b2);padding:4px 8px;text-align:left}
 .crm .crm-draft a{color:var(--accent)}
@@ -365,9 +367,11 @@
 .crm .set-inner > h1{font-size:20px!important;font-weight:600!important}
 .crm .empty-state h3{font-size:13px!important;font-weight:600!important}
 .crm .widget h4,.crm .note-card h4{font-size:13px!important;font-weight:500!important}
-.crm .crm-draft h1{font-size:20px!important;font-weight:600!important}
-.crm .crm-draft h2{font-size:15px!important;font-weight:600!important}
-.crm .crm-draft h3{font-size:13px!important;font-weight:600!important}
+/* Article headings step down clearly from H1 to H4 (body is 14px), so the hierarchy survives a copy into Google Docs. */
+.crm .crm-draft h1{font-size:26px!important;font-weight:700!important}
+.crm .crm-draft h2{font-size:21px!important;font-weight:600!important}
+.crm .crm-draft h3{font-size:17px!important;font-weight:600!important}
+.crm .crm-draft h4{font-size:15px!important;font-weight:600!important;font-style:italic}
 /* The nearest theme wrapper wins over an outer dark class. */
 .writer-light .crm{
   --bg1:#ffffff;--bg2:#fcfcfc;--bg3:#f1f1f1;--bg4:#ebebeb;
