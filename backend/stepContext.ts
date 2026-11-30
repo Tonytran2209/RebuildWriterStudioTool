@@ -182,7 +182,23 @@ async function resolveDocuments(stepNumber: number, articleId?: string) {
     ...readyFiles.filter(file => file.category === 'rules' && allowedRules.has(file.id)).map(document => ({ role: ruleRoleOf(document, config, stepNumber), document })),
   ];
   if (!resolved.length) throw new Error(`Step ${stepNumber} chưa được cấp quyền đọc tài liệu nào.`);
+  // G2/G3 already receive the article's frozen structure definition, so the page-type catalog is not sent again.
+  if ((stepNumber === 3 || stepNumber === 4) && article.outlineStructure) {
+    return resolved.flatMap(item => {
+      const content = withoutStructureCatalog(item.document.content);
+      if (content === item.document.content) return [item];
+      return content ? [{ ...item, document: { ...item.document, content, contentHash: `${item.document.contentHash ?? 'legacy'}:no-catalog` } }] : [];
+    });
+  }
   return resolved;
+}
+
+const STRUCTURE_CATALOG = /```outline-structures[\s\S]*?```/g;
+/** The document without its outline-structures blocks; empty when only headings would remain. */
+export function withoutStructureCatalog(content: string): string {
+  if (!content.includes('```outline-structures')) return content;
+  const rest = content.replace(STRUCTURE_CATALOG, '').trim();
+  return rest.split('\n').some(line => line.trim() && !/^#{1,6}\s/.test(line.trim())) ? rest : '';
 }
 
 function relevantTerms(query: string): string[] {

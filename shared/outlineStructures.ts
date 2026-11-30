@@ -123,10 +123,11 @@ export const OUTLINE_OPERATIONAL_STAGES = [
 ];
 export const OUTLINE_RESPONSE_CONTRACT = [
   'Return only one valid JSON object, no Markdown fences or commentary.',
-  'Schema: {"evidenceRegistry":{"ev-1":{"source":string,"note":string,"quote":string,"role":"kb"|"content_plan"|"rules"}},"sections":[{"id":string,"heading":string,"level":"h2"|"h3"|"h4","targetWords":number,"notes":string,"rationale":string,"keywords":string[],"searchIntent":"informational"|"commercial"|"transactional"|"navigational","evidenceRefs":string[],"ruleRefs":string[]}]}',
+  'Schema: {"evidenceRegistry":{"ev-1":{"source":string,"note":string,"quote":string,"role":"kb"|"content_plan"}},"sections":[{"id":string,"heading":string,"level":"h2"|"h3"|"h4","targetWords":number,"notes":string,"rationale":string,"keywords":string[],"searchIntent":"informational"|"commercial"|"transactional"|"navigational","evidenceRefs":string[],"ruleRefs":string[]}]}',
   'Use actual reader-ready English headings. Give each section relevant keyword mapping, search intent, concise content guidance and rationale for its role, order and source support.',
   'Declare each verbatim quote once in evidenceRegistry; reuse its ID in evidenceRefs. Copy source names and quotes exactly from authorized documents.',
-  'Each section needs evidence from Knowledge Base or current Content Plan when available, and a Rules quote when Rules are available. Skip empty source categories. Never invent or paraphrase evidence.',
+  'Each section needs evidence from Knowledge Base or current Content Plan when available. Skip empty source categories. Never invent or paraphrase evidence.',
+  'Do not quote Rules or Standards as evidence: put the codes of the rules that govern a section (for example R-P3) in its ruleRefs; the platform attaches the rule text.',
   'Knowledge Base supplies factual claims. Current activity Content Plan supplies topic and keywords. The frozen selected MD structure supplies layout. Preserve the Article Spec and declared missing evidence.',
 ].join('\n');
 /** Platform rule for outline size: the AI decides the number and depth of sections; nothing in code or Settings sets a quota. */

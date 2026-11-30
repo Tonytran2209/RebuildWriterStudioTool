@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { selectRelevantContent } from './stepContext.ts'
+import { selectRelevantContent, withoutStructureCatalog } from './stepContext.ts'
 
 const section = (heading: string, body: string) => `## ${heading}\n${body} ${'filler text '.repeat(250)}`
 
@@ -27,3 +27,10 @@ test('approved claims (the fact sheet) are sent whole, other Evidence is excerpt
   assert.equal(sentWhole({ role: 'KNOWLEDGE_BASE', document: { knowledgeMetadata: { type: 'client_insight' } } }), false);
   assert.equal(sentWhole({ role: 'BRAND_CONTEXT', document: {} }), true);
 });
+
+test('G2/G3 drop the page-type catalog: a catalog-only file is skipped, other text is kept', () => {
+  const block = '```outline-structures\n{"structures":[]}\n```'
+  assert.equal(withoutStructureCatalog(`# Page types\n\n${block}\n`), '')
+  assert.equal(withoutStructureCatalog(`# Rules\n\nKeep this.\n\n${block}`), '# Rules\n\nKeep this.')
+  assert.equal(withoutStructureCatalog('# Rules\nNo catalog.'), '# Rules\nNo catalog.')
+})

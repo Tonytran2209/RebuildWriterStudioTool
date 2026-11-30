@@ -111,3 +111,12 @@ test('automatic page type lists the allowed structures and asks G1 for one id', 
  assert.match(line, /"id":"fl-t1-pillar-guide","name":"T1 Pillar Guide","useWhen":"what is \[X\]"/);
  assert.match(line, /"useWhen":"X vs Y"/);
 });
+
+test('G2 outline: rule quotes come from ruleRefs on the server and no section is rebuilt', () => {
+  const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  assert.match(source, /function ruleEvidence\(/);
+  assert.doesNotMatch(source, /failed deterministic evidence verification/);
+  assert.doesNotMatch(source, /satisfies this immutable Article Spec: \$\{JSON\.stringify/);
+  const shared = readFileSync(new URL('../shared/outlineStructures.ts', import.meta.url), 'utf8');
+  assert.match(shared, /Do not quote Rules or Standards as evidence/);
+});
