@@ -130,3 +130,14 @@ test('G1 Spec: room for reasoning, a cut-off reply is asked again instead of rep
   assert.match(impl, /if \(isCompleteJsonObject\(recovery\.content\)\)/);
   assert.match(impl, /cut off at the/);
 });
+
+test('Editorial runs G1–G3 like SEO: no outline-approval stop, angle checks in the G2 self-review, legacy status mapped for batch_jobs', () => {
+  const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /batchStatus: "awaiting_approval"/);
+  assert.doesNotMatch(source, /require explicit outline approval/);
+  assert.match(source, /step === 3 && article\.activityType === "editorial-originality" \? `\\n\\n\$\{editorialAngleChecks\(article\.articleSpec\)\}`/);
+  for (const item of ['Editorial angle — thesis', 'Editorial angle — brand POV and information gain', 'Editorial angle — consistency']) assert.ok(source.includes(item), item);
+  assert.match(source, /article\.batchStatus === "awaiting_approval" \? "paused"/);
+  const guards = readFileSync(new URL('../src/lib/workflowGuards.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(guards, /editorialApproval/);
+});

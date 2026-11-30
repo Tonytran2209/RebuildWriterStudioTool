@@ -34,7 +34,7 @@ Hướng dẫn đối chiếu source ở commit ghi trên; không mô tả các 
 ## 4. Bước 2: Outline
 - Bấm **Tạo outline / Tạo lại outline**, đọc bố cục và chỉnh sửa các mục cần thiết.
 - Đối chiếu nguồn, luận điểm và bằng chứng trong outline trước khi viết. Không bổ sung số liệu hoặc liên kết chỉ vì AI gợi ý mà chưa có nguồn phù hợp.
-- Với luồng editorial originality, hoàn tất **Phê duyệt outline** trước khi tạo draft.
+- Bài Editorial chạy hết G1–G3 như bài SEO, không còn bước phê duyệt outline; bước tự duyệt G2 kiểm tra thêm góc nhìn Editorial (thesis, brand POV, information gain). Người kiểm soát ở Human review sau AI Approval.
 - Khi tạo lại thất bại, kết quả đã lưu có thể vẫn còn; phân biệt bản cũ với kết quả mới và trạng thái đang chạy.
 
 ## 5. Bước 3: Draft và kiểm tra chất lượng

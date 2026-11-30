@@ -55,12 +55,6 @@ export function gateArticleStep(article: Article, step: ArticleWorkflowStep): Wo
       "Step 3 unlocks after Step 2 generates and saves a valid outline.",
     );
   }
-  if (article.activityType === "editorial-originality" && article.editorialApproval?.status !== "approved") {
-    return blocked(
-      "Bài Editorial cần được phê duyệt outline trước khi tạo draft.",
-      "Editorial articles require outline approval before draft generation.",
-    );
-  }
   return allowed();
 }
 
@@ -78,12 +72,6 @@ export function gateStepCompletion(article: Article, step: ArticleWorkflowStep):
     return blocked(
       "Hãy tạo và lưu outline hợp lệ trước khi tiếp tục.",
       "Generate and save a valid outline before continuing.",
-    );
-  }
-  if (step === 3 && article.activityType === "editorial-originality" && article.editorialApproval?.status !== "approved") {
-    return blocked(
-      "Hãy phê duyệt outline Editorial trước khi tiếp tục tạo draft.",
-      "Approve the Editorial outline before continuing to draft generation.",
     );
   }
   return allowed();

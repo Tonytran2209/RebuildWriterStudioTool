@@ -376,12 +376,6 @@ function articleStepPrerequisite(article: any, step: number): string | null {
   ) {
     return "Step 3 requires a valid saved outline from Step 2."
   }
-  if (
-    step >= 4 &&
-    article?.activityType === "editorial-originality" &&
-    article?.editorialApproval?.status !== "approved"
-  )
-    return "Editorial articles require explicit outline approval before draft generation."
   return null
 }
 
@@ -1106,8 +1100,9 @@ async function projectBatchState(article: any) {
         ? "completed"
         : siblings.some((item) => item.batchStatus === "failed")
           ? "failed"
+          // Legacy "awaiting_approval" (Editorial outline approval, removed) is not an allowed batch_jobs status.
           : siblings.some((item) => item.batchStatus === "awaiting_approval") && !siblings.some((item) => item.batchStatus === "queued")
-            ? "awaiting_approval"
+            ? "paused"
             : "queued"
   const calls = siblings.flatMap(
     (item) => Object.values(item.aiUsageByStep ?? {}).flat() as any[],
@@ -1141,7 +1136,7 @@ async function projectBatchState(article: any) {
       batch_job_id: article.activityId,
       content_plan_item_id: article.contentPlanSourceItemId ?? null,
       article_id: article.id,
-      status: article.batchStatus ?? "queued",
+      status: article.batchStatus === "awaiting_approval" ? "paused" : article.batchStatus ?? "queued",
       error_message: article.batchError ?? null,
       updated_at: article.updatedAt,
     },
@@ -1405,6 +1400,17 @@ function ruleEvidence(documents: Array<{ role: string; name: string; content: st
     }
     return []
   })
+}
+
+/** Editorial outlines replace the removed human outline approval with three angle checks in the G2 self-review. */
+function editorialAngleChecks(spec: any) {
+  const value = (item: unknown) => JSON.stringify(item ?? "").slice(0, 600)
+  return [
+    "EDITORIAL ANGLE (Editorial article): also return these three items, named exactly as written. A failure is fixable when rewording headings or notes resolves it.",
+    `- "Editorial angle — thesis": a section states or builds toward the Article Spec thesis ${value(spec?.thesis)}.`,
+    `- "Editorial angle — brand POV and information gain": at least one section carries the brand POV ${value(spec?.brandPov)} and what the brand adds ${value(spec?.informationGain)}, grounded in Brand context or Knowledge Base rather than generic advice.`,
+    '- "Editorial angle — consistency": no section argues against the thesis or drifts into a generic comparison or listicle that drops the chosen angle.',
+  ].join("\n")
 }
 
 function normalizeBatchOutlinePayload(
@@ -2175,6 +2181,7 @@ async function runBatchArticle(
     await beginStep(step === 2 ? "specReview" : "outlineReview")
     const maxRounds = step === 2 ? gateParams.specFixRounds : gateParams.outlineFixRounds
     const criteria = checklistReviewInstruction(standards, gateBrandContextDocs(files, runtimeConfig, step))
+      + (step === 3 && article.activityType === "editorial-originality" ? `\n\n${editorialAngleChecks(article.articleSpec)}` : "")
     const what = step === 2 ? "Article Spec and selected Core Idea (G1)" : "outline (G2)"
     const responses: any[] = []
     // One check per Standards item over a long outline needs room; reasoning models also spend output tokens
@@ -2622,16 +2629,6 @@ async function runBatchArticle(
     // Do not spend draft-generation credits on an outline whose Article Spec contract is
     // not visibly mapped. Persist the missing requirements onto the most
     // relevant approved section, then validate the generated prose separately.
-    // Editorial / Originality is supervised: stop after G2 until a person approves the outline in the CRM.
-    if (article.activityType === "editorial-originality" && article.editorialApproval?.status !== "approved") {
-      endStep("completed")
-      await saveStepCheckpoint(article, {
-        batchStatus: "awaiting_approval",
-        batchError: null,
-        editorialApproval: { status: "pending", outlineFingerprint: JSON.stringify((article.outline ?? []).map((section: any) => section.heading)) },
-      })
-      return "valid" as const
-    }
     await beginStep("draft")
     const missingOutlineCoverage = batchMissingOutlineCoverage(article)
     if (missingOutlineCoverage.length) {
