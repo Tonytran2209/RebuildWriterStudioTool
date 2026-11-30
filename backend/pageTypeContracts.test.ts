@@ -120,3 +120,13 @@ test('G2 outline: rule quotes come from ruleRefs on the server and no section is
   const shared = readFileSync(new URL('../shared/outlineStructures.ts', import.meta.url), 'utf8');
   assert.match(shared, /Do not quote Rules or Standards as evidence/);
 });
+
+test('G1 Spec: room for reasoning, a cut-off reply is asked again instead of repaired, auto mode asks for outlineStructureId', () => {
+  const source = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  assert.match(source, /Math\.min\(12000, 6000 \+ batchIdeaCount \* 1000\)/);
+  assert.match(source, /autoStructures\.length \? '\{"outlineStructureId":string,' : '\{'/);
+  const impl = source.slice(source.indexOf('async function runBatchJsonObjectImpl'), source.indexOf('async function runBatchArticle'));
+  assert.match(impl, /requireCompleteJson: true/);
+  assert.match(impl, /if \(isCompleteJsonObject\(recovery\.content\)\)/);
+  assert.match(impl, /cut off at the/);
+});

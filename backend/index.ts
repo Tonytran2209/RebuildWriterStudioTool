@@ -1304,43 +1304,20 @@ async function runBatchJsonObjectImpl(
   jsonSchema?: Record<string, unknown>,
   options: { skipDocumentContext?: boolean } = {},
 ) {
-  const primary = await runBatchModel(
-    article,
-    step,
-    prompt,
-    true,
-    maxTokens,
-    jsonSchema,
-    "generation",
-    options,
-  )
-  try {
+  // A cut-off reply is never repaired into a partial object (that silently dropped ideas); it is asked once more.
+  const call = (text: string, purpose: "generation" | "recovery") =>
+    runBatchModel(article, step, text, true, maxTokens, jsonSchema, purpose, { ...options, requireCompleteJson: true })
+  const primary = await call(prompt, "generation")
+  if (isCompleteJsonObject(primary.content))
     return { payload: parseJsonObject(primary.content), response: primary, responses: [primary] }
-  } catch {
-    const recovery = await runBatchModel(
-      article,
-      step,
-      [
-        "FORMAT RECOVERY: Repeat the requested task below with the same substantive quality, evidence constraints and field values.",
-        "Return exactly one complete, valid JSON object. Do not include Markdown fences, explanations, or text before or after the JSON.",
-        prompt,
-      ].join("\n\n"),
-      true,
-      maxTokens,
-      jsonSchema,
-      "recovery",
-      options,
-    )
-    try {
-      return {
-        payload: parseJsonObject(recovery.content),
-        response: recovery,
-        responses: [primary, recovery],
-      }
-    } catch {
-      throw new Error("AI did not return a valid JSON object after one automatic format recovery.")
-    }
-  }
+  const recovery = await call([
+    "FORMAT RECOVERY: your previous reply was cut off or was not one valid JSON object. Repeat the task below with the same quality, evidence constraints and field values, but keep every string short so the whole object fits.",
+    "Return exactly one complete, valid JSON object. Do not include Markdown fences, explanations, or text before or after the JSON.",
+    prompt,
+  ].join("\n\n"), "recovery")
+  if (isCompleteJsonObject(recovery.content))
+    return { payload: parseJsonObject(recovery.content), response: recovery, responses: [primary, recovery] }
+  throw new Error(`G1 reply was cut off at the ${maxTokens.toLocaleString("en-US")}-token limit or was not valid JSON, twice. Retry G1; if it repeats, lower the idea count in Settings or choose a model with a larger output limit for G1.`)
 }
 
 function batchOutlineHasEvidence(outline: any[]) {
@@ -2362,9 +2339,10 @@ async function runBatchArticle(
           SPEC_MAP_INSTRUCTION,
           article.outlineStructure ? batchPageTypeInstruction(article.outlineStructure) : autoPageTypeInstruction(autoStructures),
           "Use the supplied Knowledge Base and Skills. Return only JSON:",
-          '{"articleSpec":{"topic":string,"primaryQuery":string,"secondaryQueries":string[],"audience":string,"market":"Global / USA","language":"English","primaryIntent":"informational|commercial|transactional|navigational","secondaryIntent":"informational|commercial|transactional|navigational","expectedReaderOutcome":string,"winningFormat":string,"mustCover":string[],"optionalCoverage":string[],"thesis":string,"brandPov":string,"evidence":[],"ctaObjective":string,"internalLinkRequirements":string[],"pageType":string,"entities":string[],"questions":string[],"contentGaps":string[],"informationGain":string[],"citationTargets":string[],"pageTypeReason":string,"brandAssets":[{"asset":string,"use":string}],"entityMap":[{"name":string,"attributes":string[],"related":string[]}],"citations":[{"statement":string,"source":string,"entity":string}],"metaDescription":string,"schemaTypes":string[]},"ideas":[{"title":string,"angleLabel":string,"angleDescription":string,"mainArgument":string,"primaryKeyword":string,"secondaryKeywords":string[],"targetAudience":string,"recommendedTone":string,"recommendedWordCount":number,"rating":{"overall":number,"seoPotential":number,"audienceFit":number,"docSupport":number,"uniqueness":number},"ratingRationale":string}]}',
+          (autoStructures.length ? '{"outlineStructureId":string,' : '{') + '"articleSpec":{"topic":string,"primaryQuery":string,"secondaryQueries":string[],"audience":string,"market":"Global / USA","language":"English","primaryIntent":"informational|commercial|transactional|navigational","secondaryIntent":"informational|commercial|transactional|navigational","expectedReaderOutcome":string,"winningFormat":string,"mustCover":string[],"optionalCoverage":string[],"thesis":string,"brandPov":string,"evidence":[],"ctaObjective":string,"internalLinkRequirements":string[],"pageType":string,"entities":string[],"questions":string[],"contentGaps":string[],"informationGain":string[],"citationTargets":string[],"pageTypeReason":string,"brandAssets":[{"asset":string,"use":string}],"entityMap":[{"name":string,"attributes":string[],"related":string[]}],"citations":[{"statement":string,"source":string,"entity":string}],"metaDescription":string,"schemaTypes":string[]},"ideas":[{"title":string,"angleLabel":string,"angleDescription":string,"mainArgument":string,"primaryKeyword":string,"secondaryKeywords":string[],"targetAudience":string,"recommendedTone":string,"recommendedWordCount":number,"rating":{"overall":number,"seoPotential":number,"audienceFit":number,"docSupport":number,"uniqueness":number},"ratingRationale":string}]}',
         ].join("\n"),
-        Math.min(7000, 3000 + batchIdeaCount * 700),
+        // Reasoning tokens count as output and the Spec carries many map fields: a tight cap cut the reply off.
+        Math.min(12000, 6000 + batchIdeaCount * 1000),
       )
       const { payload, response } = batchJson
       if (autoStructures.length) {
