@@ -24,7 +24,7 @@ Prompts carry uploaded documents and Content Plan text, so the CLI must not be a
 - No token price: cost shows as N/A. Usage comes from the CLI's own report. Codex adds about 16k input tokens of its own instructions per call.
 - The Mac must stay awake and online during a batch. Offline, the call fails at once with "Mac runner is offline"; choose an API model for that step.
 - Subscription plans have usage windows. Check the Claude / ChatGPT terms before using a personal plan for production work.
-- SEO keyword research (web search) stays on an OpenAI API model.
+- SEO keyword research may use a Mac CLI model: the job carries `web: true` and is the only kind that gets a tool, web search alone (Claude `--tools WebSearch --allowedTools WebSearch`; Codex `--search`). The sourced-keyword checks are the same as for OpenAI web search; keywords are saved with `source: "cli_web_search"`. Measured on the Mac: Claude Sonnet about 16 s, Codex about 31 s for 5 keywords.
 - shortcut: the queue is in memory. A backend restart fails the calls in flight; move it to Postgres if the backend runs more than one instance.
 
 ## Monitoring

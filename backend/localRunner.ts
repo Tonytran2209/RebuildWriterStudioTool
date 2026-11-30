@@ -8,7 +8,8 @@ import express from 'express';
  * move it to Postgres if the backend ever runs more than one instance.
  */
 export type RunnerCli = 'claude' | 'codex';
-export interface RunnerJob { id: string; cli: RunnerCli; model?: string; systemPrompt: string; prompt: string; jsonMode: boolean }
+/** `web`: the only tool a job may get is web search (SEO research); every other job runs with no tools. */
+export interface RunnerJob { id: string; cli: RunnerCli; model?: string; systemPrompt: string; prompt: string; jsonMode: boolean; web?: boolean }
 export interface RunnerResult { content: string; usage?: { inputTokens: number; outputTokens: number; cachedInputTokens?: number }; error?: string }
 
 const ONLINE_MS = 45_000;

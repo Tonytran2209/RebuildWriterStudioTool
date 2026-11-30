@@ -294,7 +294,7 @@ export interface SeoKeywordMetric {
   competition: number | null
   cpc: number | null
   intent: string | null
-  source: "dataforseo" | "openai_web_search"
+  source: "dataforseo" | "openai_web_search" | "cli_web_search"
   sources?: string[]
   marketEvidence?: string
   updatedAt: string | null

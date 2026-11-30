@@ -60,7 +60,9 @@ function run(bin, args, input, cwd) {
 }
 
 async function callClaude(job, dir) {
-  const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--setting-sources', '', '--system-prompt', job.systemPrompt || 'You are a precise writing assistant.'];
+  // A web job (SEO research) gets WebSearch and nothing else; every other job gets no tool at all.
+  const tools = job.web ? ['--tools', 'WebSearch', '--allowedTools', 'WebSearch'] : ['--tools', ''];
+  const args = ['-p', '--output-format', 'json', ...tools, '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--setting-sources', '', '--system-prompt', job.systemPrompt || 'You are a precise writing assistant.'];
   if (job.model) args.push('--model', job.model);
   const parsed = JSON.parse(await run(BIN.claude, args, job.prompt, dir));
   if (parsed.is_error) throw new Error(String(parsed.result ?? 'Claude returned an error').slice(0, 400));
@@ -73,12 +75,12 @@ async function callClaude(job, dir) {
 
 async function callCodex(job, dir) {
   const outFile = path.join(dir, 'answer.txt');
-  const args = ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
+  const args = [...(job.web ? ['--search'] : []), 'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--sandbox', 'read-only',
     '--disable', 'apps', '--disable', 'browser_use', '--disable', 'computer_use', '-C', dir, '-o', outFile];
   if (job.model) args.push('-m', job.model);
   args.push('-');
   // Codex has no system-prompt flag: the system text leads the prompt.
-  const input = [`SYSTEM INSTRUCTIONS:\n${job.systemPrompt}`, 'Answer directly from the text below. Do not run commands, read files or use tools.', job.prompt].join('\n\n');
+  const input = [`SYSTEM INSTRUCTIONS:\n${job.systemPrompt}`, job.web ? 'Use only web search. Do not run commands or read files.' : 'Answer directly from the text below. Do not run commands, read files or use tools.', job.prompt].join('\n\n');
   const events = await run(BIN.codex, args, input, dir);
   let usage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 };
   for (const line of events.split('\n')) {

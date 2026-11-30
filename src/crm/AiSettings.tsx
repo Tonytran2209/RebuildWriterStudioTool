@@ -11,7 +11,7 @@ const Sec = ({ title, desc, children }: { title: ReactNode; desc?: ReactNode; ch
 
 type WorkflowProps = { config: AppConfig; files: DocumentFile[]; articles: Article[]; docs?: StorageDoc[]; onChange: (config: AppConfig) => void }
 type TaskKey = "review" | "seo" | "inventory"
-type Task = { key: string; tag: string; color: string; label: string; desc: string; step?: number; task?: TaskKey; required?: boolean; openaiOnly?: boolean; fallback?: string }
+type Task = { key: string; tag: string; color: string; label: string; desc: string; step?: number; task?: TaskKey; required?: boolean; webSearch?: boolean; fallback?: string }
 
 /** Settings › Workflow AI in the demo layout: one row per AI task that has a model to choose. */
 export function WorkflowAiSettings({ config, articles, onChange }: WorkflowProps) {
@@ -21,7 +21,7 @@ export function WorkflowAiSettings({ config, articles, onChange }: WorkflowProps
   const tasks: Task[] = [
     { key: "classify", tag: "Plan", color: "gray", step: 1, required: true, label: tr("Phân loại Content Plan", "Content Plan classification"), desc: tr("Chạy khi Add Plan: xếp từng topic vào Comparison hoặc Editorial.", "Runs on Add Plan: sorts each topic into Comparison or Editorial.") },
     { key: "g1", tag: GATES[0].short, color: GATES[0].color, step: 2, required: true, label: tr("Ý tưởng & Article Spec", "Ideas & Article Spec"), desc: tr("Tạo ý tưởng, chọn title và lập Article Spec cho từng bài.", "Generates ideas, picks the title and writes each article's spec.") },
-    { key: "seo", tag: GATES[0].short, color: GATES[0].color, task: "seo", openaiOnly: true, fallback: "gpt-5.4-mini", label: "SEO keyword research", desc: tr("Tra keyword trên web trước khi lập Article Spec. Chỉ model OpenAI dùng được (cần công cụ web search).", "Looks up keywords on the web before the spec. OpenAI models only (needs the web search tool).") },
+    { key: "seo", tag: GATES[0].short, color: GATES[0].color, task: "seo", webSearch: true, fallback: "gpt-5.4-mini", label: "SEO keyword research", desc: tr("Tra keyword trên web trước khi lập Article Spec. Cần công cụ web search: model OpenAI hoặc Claude/Codex (Mac CLI).", "Looks up keywords on the web before the spec. Needs web search: an OpenAI model or Claude/Codex (Mac CLI).") },
     { key: "g2", tag: GATES[1].short, color: GATES[1].color, step: 3, required: true, label: tr("Outline", "Outline"), desc: tr("Lập outline theo cấu trúc đã chọn khi tạo batch.", "Builds the outline from the structure chosen for the batch.") },
     { key: "g3", tag: GATES[2].short, color: GATES[2].color, step: 4, required: true, label: tr("Viết draft", "Draft"), desc: tr("Viết bài hoàn chỉnh theo outline.", "Writes the full article from the outline.") },
     { key: "review", tag: GATES[3].short, color: GATES[3].color, task: "review", label: "AI Review", desc: tr("Chấm bài theo checklist và sửa phần chưa đạt. Để trống thì dùng model của G3.", "Scores the draft against the checklist and repairs failures. Empty = the G3 model.") },
@@ -42,7 +42,7 @@ export function WorkflowAiSettings({ config, articles, onChange }: WorkflowProps
     <Sec title="Models per gate" desc={tr("Mỗi bước có gọi AI, theo thứ tự pipeline. Danh sách chỉ gồm model đã bật ở AI Models.", "Every AI call the tool makes, in pipeline order. Shipper decides which documents each gate gets; a model appears here once enabled in AI Models.")}>
       {missing.length > 0 && <div className="box" style={{ marginBottom: 12, borderColor: "var(--c-orange-bg)", background: "var(--c-orange-bg)" }}><div className="box-row" style={{ color: "var(--c-orange)" }}><I n="alert-triangle" /><div className="grow">{tr("Chưa chọn model", "No model selected")}: {missing.map(t => t.label).join(", ")}<div className="s">{tr("Batch sẽ dừng ở bước này cho đến khi có model.", "Batches stop at this step until a model is set.")}</div></div></div></div>}
       <div className="box">{tasks.map(t => {
-        const choices = t.openaiOnly ? models.filter(m => m.provider === "openai") : models
+        const choices = t.webSearch ? models.filter(m => m.provider === "openai" || m.provider.endsWith("-cli")) : models
         const stat = usage(t.step)
         return <div key={t.key} className="box-row" style={{ flexWrap: "wrap" }}>
           <span className={`tag t-${t.color}`}>{t.tag}</span>

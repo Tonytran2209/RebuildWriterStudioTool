@@ -64,3 +64,25 @@ test('runner routes are hidden when no token is configured', async () => {
   delete process.env.LOCAL_RUNNER_TOKEN
   try { assert.equal((await fetch(`${s.base}/next`)).status, 404) } finally { await s.close() }
 })
+
+test('SEO research on a Mac CLI model is a web job and keeps the sourced-keyword checks', async () => {
+  const { researchSeoKeywords } = await import('./seoResearch.ts')
+  const s = await server()
+  try {
+    const poll = fetch(`${s.base}/next`, { headers: auth('claude') })
+    await new Promise(r => setTimeout(r, 50))
+    const research = researchSeoKeywords(['medical animation'], 5, { provider: 'claude-cli', id: 'claude-cli-sonnet' })
+    const job = await (await poll).json()
+    assert.equal(job.web, true)
+    assert.equal(job.cli, 'claude')
+    const items = ['a', 'b', 'c', 'd', 'e'].map(k => ({ keyword: `kw ${k}`, intent: 'commercial', sources: [`https://example.com/${k}`], marketEvidence: 'seen in results' }))
+    await fetch(`${s.base}/result/${job.id}`, { method: 'POST', headers: auth('claude'), body: JSON.stringify({ content: JSON.stringify(items), usage: { inputTokens: 5, outputTokens: 5 } }) })
+    const result = await research
+    assert.equal(result.keywords.length, 5)
+    assert.equal(result.keywords[0].source, 'cli_web_search')
+  } finally {
+    resetLocalRunner()
+    await s.close()
+    delete process.env.LOCAL_RUNNER_TOKEN
+  }
+})

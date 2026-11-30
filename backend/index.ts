@@ -2306,9 +2306,10 @@ async function runBatchArticle(
         if (!seoResearch) {
           await reserveAIBudget(article.id, 2)
           const seoStartedAt = Date.now()
-          seoResearch = await researchSeoKeywords(seeds, keywordCount, seoModelId(runtimeConfig))
-          seoUsage = batchUsage(2, "openai", {
-            model: `${seoModelId(runtimeConfig)}-web-search`,
+          const seoTarget = seoModel(runtimeConfig)
+          seoResearch = await researchSeoKeywords(seeds, keywordCount, seoTarget)
+          seoUsage = batchUsage(2, seoTarget.provider, {
+            model: `${seoTarget.id}-web-search`,
             usage: seoResearch.usage,
             costUsd: null,
             cacheHit: false,
@@ -3732,7 +3733,7 @@ app.post("/api/seo/research", async (req, res) => {
       return res.json({ ...cached, cacheHit: true })
     }
     const budget = await reserveAIBudget(articleId, 2)
-    const result = await researchSeoKeywords(seeds, keywordCount, seoModelId(await kvGet<any>("writer:config")))
+    const result = await researchSeoKeywords(seeds, keywordCount, seoModel(await kvGet<any>("writer:config")))
     await kvSet(cacheKey, result)
     res.json({ ...result, cacheHit: false, budget })
   } catch (error) {
@@ -5059,10 +5060,10 @@ async function withTimeout<T>(operation: Promise<T>, timeoutMs: number, message:
   }
 }
 
-/** SEO research needs OpenAI's web search tool, so only an enabled OpenAI model can be chosen. */
-function seoModelId(config: any): string {
-  const chosen = config?.models?.find((m: any) => m.id === config?.taskModels?.seo && m.enabled && m.provider === "openai")
-  return chosen?.id ?? "gpt-5.4-mini"
+/** SEO research needs a web search tool: an enabled OpenAI API model or a Mac CLI model (runner web search). */
+function seoModel(config: any): { provider: string; id: string } {
+  const chosen = config?.models?.find((m: any) => m.id === config?.taskModels?.seo && m.enabled && ["openai", "claude-cli", "codex-cli"].includes(m.provider))
+  return chosen ? { provider: chosen.provider, id: chosen.id } : { provider: "openai", id: "gpt-5.4-mini" }
 }
 
 /** Website Inventory summaries: the model chosen in Workflow AI, else the env override, else a small OpenAI model. */
