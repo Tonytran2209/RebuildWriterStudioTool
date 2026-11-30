@@ -1147,6 +1147,13 @@ async function projectBatchState(article: any) {
   )
 }
 
+/** Why AI Approval refused a draft, naming the checks that block (fails, or warnings that still block such as an incomplete review). */
+function blockingSummary(checks: any[], score: number, threshold: number) {
+  const blockers = checks.filter(blocksPublication).map((check) => `${check.label ?? check.id} (${check.status})`)
+  if (blockers.length) return `blocked by ${blockers.join(", ")}`
+  return score < threshold ? "below threshold" : "not approved"
+}
+
 /** Outline replies size with the AI-chosen section count; leave room so long outlines finish. */
 const OUTLINE_MAX_TOKENS = 16000
 /** G1/G2 self-review (one check per Standards item) and the G1 fix. */
@@ -3093,7 +3100,7 @@ async function runBatchArticle(
           },
         })
         throw new Error(
-          `${missingEvidence ? "Add relevant Knowledge Base evidence or qualify the unsupported claim. " : ""}AI Review ${approval.score}% (threshold ${pipelineSettings(runtimeConfig).threshold}%${approval.hardBlocked || report.checks.some(blocksPublication) ? ", blocking check failed" : ""}): ${checks.filter((item) => item.status !== "pass").map((item) => `${item.label}: ${item.reason}`).join("; ")}`,
+          `${missingEvidence ? "Add relevant Knowledge Base evidence or qualify the unsupported claim. " : ""}AI Review ${approval.score}% (threshold ${pipelineSettings(runtimeConfig).threshold}%, ${blockingSummary(report.checks, approval.score ?? 0, pipelineSettings(runtimeConfig).threshold)}): ${checks.filter((item) => item.status !== "pass").map((item) => `${item.status.toUpperCase()} ${item.label}: ${item.reason}`).join("; ")}`,
         )
       }
       article = await saveStepCheckpoint(article, {

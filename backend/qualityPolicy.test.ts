@@ -58,11 +58,17 @@ test('legacy plan references are not reassigned to a KB quote when registry IDs 
   assert.deepEqual(remapEvidenceUsage({ 'ev-1': title, 'ev-2': kb }, [{ id: 'a', evidenceRefs: ['ev-1'] }], { 'ev-1': kb }, { a: ['ev-1'] }), { a: [] })
   assert.deepEqual(remapEvidenceUsage({ 'ev-1': title, 'ev-2': kb }, [{ id: 'a', evidenceRefs: ['ev-1'] }], { 'ev-1': kb }, { a: ['ev-2'] }), { a: ['ev-1'] })
 })
-test('advisory warnings can complete, but unsupported evidence and incomplete or stale reviews cannot', () => {
+test('advisory warnings, an evidence warning included, can complete; evidence fails and incomplete or stale reviews cannot', () => {
   const checks = SEMANTIC_IDS.map(id => ({ id, kind: 'semantic', status: 'pass', label: id, reason: '', autoFixAllowed: false })) as QualityGateCheck[]
   const advisory = checks.map(item => item.id === 'brand-pov' ? { ...item, status: 'warning' as const } : item)
   assert.equal(qualityAllowsCompletion(advisory), true)
-  for (const id of ['evidence-support', 'semantic-review-schema', 'quality-review-stale']) {
+  // An evidence-support warning is the reviewer's non-blocking concern: it does not block; a fail or blocking: true does.
+  const evidence = { ...checks[0], id: 'evidence-support', status: 'warning' as const }
+  assert.equal(blocksPublication(evidence), false)
+  assert.equal(qualityAllowsCompletion(checks.map(item => item.id === 'evidence-support' ? evidence : item)), true)
+  assert.equal(blocksPublication({ ...evidence, blocking: true }), true)
+  assert.equal(blocksPublication({ ...evidence, status: 'fail' }), true)
+  for (const id of ['semantic-review-schema', 'quality-review-stale']) {
     const warning = { ...checks[0], id, status: 'warning' as const, blocking: false }
     assert.equal(blocksPublication(warning), true)
     assert.equal(qualityAllowsCompletion([...checks, warning]), false)

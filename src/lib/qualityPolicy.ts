@@ -94,8 +94,10 @@ export function qualityInputFingerprint(article: Partial<Article>, draft: string
 export function blocksPublication(check: { id: string; status: string; kind: string; blocking?: boolean }): boolean {
   if (check.status === 'fail') return true;
   if (check.status !== 'warning') return false;
-  // Evidence and incomplete/stale reviews must never be waived as cosmetic.
-  return check.id === 'evidence-support' || check.id === 'semantic-review-schema' || check.id === 'quality-review-stale' || check.blocking === true || (check.kind === 'deterministic' && check.blocking !== false);
+  // A warning is a non-blocking concern (the review prompt says so), including evidence-support: it costs 0.5 points
+  // and stays visible for human review. Evidence blocks only as a fail or when the reviewer marks it blocking.
+  // Incomplete and stale reviews still block: they are not a judgement of the draft.
+  return check.id === 'semantic-review-schema' || check.id === 'quality-review-stale' || check.blocking === true || (check.kind === 'deterministic' && check.blocking !== false);
 }
 export function qualityAllowsCompletion(checks: QualityGateCheck[]) {
   return SEMANTIC_IDS.every(id => checks.some(check => check.kind === 'semantic' && check.id === id)) && !checks.some(blocksPublication);
