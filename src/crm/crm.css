@@ -122,6 +122,16 @@
 .crm .kcard .kt{display:flex;align-items:center;gap:6px;font-weight:500}
 .crm .kf{display:flex;align-items:center;gap:6px;color:var(--f2);min-height:20px}
 .crm .kf .ti{font-size:14px;color:var(--f3)}
+/* Card rows stay one line, as in the demo: long tags and chips end with an ellipsis (full text in the tooltip). */
+.crm .kf{min-width:0}
+.crm .kf .tag{white-space:nowrap;flex-shrink:0}
+.crm .kf .tag + .tag{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis;display:block;line-height:20px}
+.crm .kf .rchip{min-width:0;white-space:nowrap}
+.crm .rchip .ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A failure reason shows two lines on the card; the full message is in the tooltip and the article. */
+.crm .kf.kerr{color:var(--danger);align-items:flex-start}
+.crm .kf.kerr > span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;line-height:18px}
+.crm .kf.kerr .ti{margin-top:2px}
 .crm .kadd{color:var(--f3);height:28px;display:flex;align-items:center;gap:6px;padding:0 6px;border-radius:4px}
 .crm .kadd:hover{background:var(--tl);color:var(--f1)}
 .crm .show{flex:1;display:flex;min-height:0}

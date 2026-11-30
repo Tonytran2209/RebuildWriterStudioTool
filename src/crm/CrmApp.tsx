@@ -254,13 +254,13 @@ function Forbidden({ role }: { role: string }) {
 
 /* ─── chips & tags ─────────────────────────────────────────────────────── */
 
-const Tag = ({ c, children, s }: { c: string; children: ReactNode; s?: CSSProperties }) => <span className={`tag t-${c}`} style={s}>{children}</span>
+const Tag = ({ c, children, s, title }: { c: string; children: ReactNode; s?: CSSProperties; title?: string }) => <span className={`tag t-${c}`} style={s} title={title}>{children}</span>
 const STATUS_VI: Record<keyof typeof STATUS, string> = { queued: "Chờ chạy", running: "Đang chạy", failed: "Lỗi (No-pass)", completed: "AI Approved", attention: "Cần xử lý" }
 const HUMAN_VI: Record<HumanStatus, string> = { not: "Chưa review", approved: "Đã duyệt", revision: "Cần sửa" }
 function StatusTag({ k }: { k: keyof typeof STATUS }) { const { tr } = useI18n(); return <Tag c={STATUS[k][1]}>{tr(STATUS_VI[k], STATUS[k][0])}</Tag> }
 function HumanTag({ h }: { h: HumanStatus }) { const { tr } = useI18n(); return <Tag c={HUMAN[h][1]}>{tr(HUMAN_VI[h], HUMAN[h][0])}</Tag> }
 /** Pipeline (SEO or Editorial) and page type (the outline structure, or "picked at G1" in automatic mode). */
-function TypeTag({ a }: { a: Pick<CrmArticle, "type" | "pageType"> }) { const { tr } = useI18n(); return <><Tag c={a.type === "ED" ? "pink" : "blue"}>{a.type === "ED" ? "Editorial" : "SEO"}</Tag>{a.pageType && <>&nbsp;<Tag c="gray">{a.pageType === "auto" ? tr("Tự chọn ở G1", "Picked at G1") : a.pageType}</Tag></>}</> }
+function TypeTag({ a }: { a: Pick<CrmArticle, "type" | "pageType"> }) { const { tr } = useI18n(); return <><Tag c={a.type === "ED" ? "pink" : "blue"}>{a.type === "ED" ? "Editorial" : "SEO"}</Tag>{a.pageType && " "}{a.pageType && <Tag c="gray" title={a.pageType === "auto" ? undefined : a.pageType}>{a.pageType === "auto" ? tr("Tự chọn ở G1", "Picked at G1") : a.pageType.replace(/\s*\([^)]*\)\s*$/, "")}</Tag>}</> }
 function GateTag({ a }: { a: CrmArticle }) {
   if (a.status === "completed") return <Tag c="green"><I n="check" />&nbsp;Completed</Tag>
   if (a.status === "queued") return <Tag c="gray">Queued</Tag>
@@ -282,7 +282,7 @@ function GateBar({ a }: { a: CrmArticle }) {
 }
 function PlanChip({ ctx, id }: { ctx: Ctx; id?: string }) {
   const p = ctx.plans.find(x => x.id === id)
-  return p ? <a className="rchip" href={`#/object/plans/${p.id}`} onClick={e => e.stopPropagation()}><Av name={p.name} />{p.name}</a> : null
+  return p ? <a className="rchip" href={`#/object/plans/${p.id}`} title={p.name} onClick={e => e.stopPropagation()}><Av name={p.name} /><span className="ell">{p.name}</span></a> : null
 }
 function BatchChip({ ctx, a }: { ctx: Ctx; a: CrmArticle }) {
   const b = ctx.batches.find(x => x.id === a.batchId)
@@ -555,7 +555,7 @@ function KanbanView({ ctx, rows }: { ctx: Ctx; rows: CrmArticle[] }) {
         <div className="kf"><I n="category" /><TypeTag a={a} /></div>
         {a.planId && <div className="kf"><I n="list-details" /><PlanChip ctx={ctx} id={a.planId} /></div>}
         {a.score != null && <div className="kf"><I n="gauge" /><ScoreTag s={a.score} t={ctx.settings.threshold} />{a.status === "completed" && <HumanTag h={a.human.status} />}</div>}
-        {a.status === "failed" && <><div className="kf" style={{ color: "var(--danger)" }}><I n="alert-triangle" />{a.failReason}</div><RetryButton ctx={ctx} a={a} /></>}
+        {a.status === "failed" && <><div className="kf kerr" title={a.failReason}><I n="alert-triangle" /><span>{a.failReason}</span></div><RetryButton ctx={ctx} a={a} /></>}
         {a.awaiting && <><div className="kf" style={{ color: "var(--c-orange)" }}><I n="user-check" />Editorial · chờ duyệt outline</div><button className="btn" onClick={e => { e.stopPropagation(); go(`#/object/articles/${enc(a.id)}?tab=manual`) }}><I n="list-check" /><span>Duyệt outline</span></button></>}
       </div>)}
       {col.key === "queued" && <button className="kadd" onClick={() => ctx.setPanel({ kind: "plan" })}><I n="plus" /> Add Plan</button>}
