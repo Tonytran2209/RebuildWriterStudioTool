@@ -75,7 +75,11 @@ function SeoBriefBox({ article }: { article: Article }) {
     const url = URL.createObjectURL(new Blob([writerBriefMarkdown(article)], { type: "text/markdown;charset=utf-8" }))
     const link = document.createElement("a"); link.href = url; link.download = `writer-brief-${meta.slug || "article"}.md`; link.click(); URL.revokeObjectURL(url)
   }
-  const row = (icon: string, label: string, value: string, note?: string, warn?: boolean) => <div className="frow"><div className="flabel"><I n={icon} />{label}</div><div className="fval" style={{ whiteSpace: "normal" }}>{value || <span className="empty" style={{ color: "var(--f4)" }}>—</span>}{note && <span className={warn ? "tag t-orange" : "muted"} style={warn ? { marginLeft: 6 } : { color: "var(--f3)" }}>{warn ? note : ` · ${note}`}</span>}{value && <button className="icon-btn" aria-label={`Copy ${label}`} onClick={() => copy(value)}><I n="copy" /></button>}</div></div>
+  // Value wraps in its own column; the length counter and copy button stay pinned on the right of the first line.
+  const row = (icon: string, label: string, value: string, note?: string, warn?: boolean) => <div className="frow seo-row"><div className="flabel"><I n={icon} />{label}</div><div className="fval seo-val">
+    <span className="seo-text">{value || <span className="empty">—</span>}</span>
+    <span className="seo-meta">{note && <span className={warn ? "tag t-orange" : "s"}>{note}</span>}{value && <button className="icon-btn" aria-label={`Copy ${label}`} title={tr("Copy", "Copy")} onClick={() => copy(value)}><I n="copy" /></button>}</span>
+  </div></div>
   return <>
     <div className="fsec"><I n="tags" />&nbsp;SEO Metadata<span className="grow" /><button className="btn" onClick={download}><I n="download" />{tr("Tải Writer Brief", "Download Writer Brief")}</button></div>
     <div className="fields" style={{ paddingTop: 0 }}>

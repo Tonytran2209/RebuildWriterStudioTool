@@ -608,14 +608,14 @@ function ArticleShow({ ctx, id, initialTab }: { ctx: Ctx; id: string; initialTab
     <div className="fields">
       <Frow icon="progress-check" label="Status"><StatusTag k={a.status} /></Frow>
       <Frow icon="git-merge" label="Gate"><GateTag a={a} /></Frow>
-      {a.status === "failed" && <Frow icon="alert-triangle" label="Fail reason"><span style={{ color: "var(--danger)" }}>{a.failReason}</span></Frow>}
+      {a.status === "failed" && <Frow icon="alert-triangle" label="Fail reason"><span className="ell" style={{ color: "var(--danger)" }} title={a.failReason}>{a.failReason}</span></Frow>}
       <Frow icon="gauge" label="AI score">{a.score != null && <><ScoreTag s={a.score} t={ctx.settings.threshold} /><span className="muted" style={{ color: "var(--f3)" }}>&nbsp;/ {tr("ngưỡng", "threshold")} {ctx.settings.threshold}%</span></>}</Frow>
       <Frow icon="user-check" label="Human review">{a.status === "completed" ? <HumanTag h={a.human.status} /> : <span className="empty">—</span>}</Frow>
       <Frow icon="category" label="Type"><TypeTag a={a} /></Frow>
-      <Frow icon="key" label="Keyword">{a.keyword}</Frow>
+      <Frow icon="key" label="Keyword">{a.keyword && <span className="ell" title={a.keyword}>{a.keyword}</span>}</Frow>
       <Frow icon="list-details" label="Content Plan"><PlanChip ctx={ctx} id={a.planId} /></Frow>
       <Frow icon="stack-2" label="Batch"><BatchChip ctx={ctx} a={a} /></Frow>
-      <Frow icon="circle-check" label={tr("Option được chọn", "Selected option")}>{selected && `${selected.title} · ${Math.round((selected.rating?.overall ?? 0) * 10)}%`}</Frow>
+      <Frow icon="circle-check" label={tr("Ý tưởng chọn", "Chosen idea")}>{selected && <><span className="ell" title={selected.title}>{selected.title}</span><span className="tag t-gray">{Math.round((selected.rating?.overall ?? 0) * 10)}%</span></>}</Frow>
       <Frow icon="calendar" label="Started">{a.startedAt && <span className="muted" style={{ color: "var(--f3)" }}>{ago(a.startedAt)}</span>}</Frow>
     </div>
   </>

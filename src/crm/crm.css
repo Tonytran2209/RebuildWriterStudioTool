@@ -143,7 +143,20 @@
 .crm .fields{padding:12px 0;display:flex;flex-direction:column;gap:2px}
 .crm .fsec{font-weight:500;color:var(--f3);padding:16px 0 6px;font-size:12px;display:flex;align-items:center}
 .crm .frow{display:flex;align-items:center;min-height:32px;gap:8px}
-.crm .flabel{width:120px;flex-shrink:0;display:flex;align-items:center;gap:6px;color:var(--f3)}
+.crm .flabel{width:120px;flex-shrink:0;display:flex;align-items:center;gap:6px;color:var(--f3);white-space:nowrap;overflow:hidden}
+/* Text inside a field value: one line, ellipsis, full text in the title tooltip. */
+.crm .fval > .ell{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crm .fval > .ell + .tag{flex-shrink:0}
+/* SEO Metadata: wide label column, wrapping value, counter + copy pinned right on the first line. */
+.crm .seo-row{align-items:flex-start;padding:2px 0}
+.crm .seo-row .flabel{width:150px;min-height:32px}
+.crm .fval.seo-val{white-space:normal;align-items:flex-start;gap:12px;padding:6px;line-height:1.5}
+.crm .seo-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.crm .seo-text .empty{color:var(--f4)}
+.crm .seo-meta{flex-shrink:0;display:flex;align-items:center;gap:6px;margin-top:-2px;color:var(--f3)}
+.crm .seo-meta .icon-btn{opacity:.6}
+.crm .seo-row:hover .seo-meta .icon-btn,.crm .seo-meta .icon-btn:focus-visible{opacity:1}
+@media (max-width:640px){.crm .seo-row{flex-direction:column;gap:0}.crm .seo-row .flabel{width:auto;min-height:24px}}
 .crm .flabel .ti{font-size:14px}
 .crm .fval{flex:1;min-width:0;min-height:28px;display:flex;align-items:center;gap:4px;padding:0 6px;border-radius:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .crm .fval.edit:hover{background:var(--bg3);cursor:text}
