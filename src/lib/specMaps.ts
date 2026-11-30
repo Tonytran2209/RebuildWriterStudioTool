@@ -12,6 +12,19 @@ export const SPEC_MAP_INSTRUCTION = [
   'metaDescription = 140-160 characters, contains the primary query, says what the reader gets. schemaTypes = schema.org types that fit this page (for example Article, FAQPage, ItemList, HowTo, Service).',
 ].join('\n');
 
+/**
+ * G1 line for the page type chosen for the batch (the outline structure picked when the batch was created).
+ * G1 does not choose the page type then; it builds a Spec this layout can deliver. Empty without a structure.
+ */
+export function batchPageTypeInstruction(structure?: { name?: string; description?: string; useWhen?: string } | null) {
+  if (!structure?.name) return '';
+  return [
+    `PAGE TYPE (fixed for this batch by the selected outline structure "${structure.name}"): ${structure.description ?? ''}`.trim(),
+    structure.useWhen ? `It fits when: ${structure.useWhen}` : '',
+    'articleSpec.pageType must name this page type, and pageTypeReason must say why it serves the primary query. Choose the primary query, questions, contentGaps, brandAssets and ideas so this layout can deliver them. If the topic clearly fits another page type, still follow this one and say so in pageTypeReason.',
+  ].filter(Boolean).join('\n');
+}
+
 const text = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const strings = (value: unknown, count: number, max: number) => (Array.isArray(value) ? value : []).map(item => text(item, max)).filter(Boolean).slice(0, count);
 const objects = (value: unknown, count: number) => (Array.isArray(value) ? value : []).filter(item => item && typeof item === 'object').slice(0, count) as Array<Record<string, unknown>>;

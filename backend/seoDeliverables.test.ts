@@ -52,3 +52,12 @@ test('QC checks map to the five scorecard axes with pass 1 / warning 0.5 / fail 
   assert.equal(qcGroupScore([{ status: 'pass' }, { status: 'warning' }, { status: 'fail' }, { status: 'pass' }]), 63);
   assert.equal(qcGroupScore([]), 0);
 });
+
+test('G1 receives the page type chosen for the batch', async () => {
+  const { batchPageTypeInstruction } = await import('../src/lib/specMaps.ts');
+  const line = batchPageTypeInstruction({ name: 'T2 Company Toplist', description: 'Compares N companies.', useWhen: 'Query is [X] companies.' });
+  assert.match(line, /fixed for this batch by the selected outline structure "T2 Company Toplist"/);
+  assert.match(line, /It fits when: Query is \[X\] companies\./);
+  assert.match(line, /articleSpec\.pageType must name this page type/);
+  assert.equal(batchPageTypeInstruction(null), '');
+});
