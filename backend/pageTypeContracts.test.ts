@@ -92,3 +92,22 @@ test('G1/G2 self-review has room for one check per Standards item and never acce
  assert.doesNotMatch(body, /true, 3000, gateReviewJsonSchema/);
  assert.match(body, /if \(!isCompleteJsonObject\(response\.content\)\) break/);
 });
+
+test('page-type tags on Content Plan rows pick a structure by its T-code or id', async () => {
+ const { pageTypeTagOf, withoutPageTypeTag } = await import('../shared/outlineStructures.ts');
+ const structures = [{ id: 'fl-t2-company-toplist', name: 'T2 Company Toplist' }, { id: 'fl-t3-comparison', name: 'T3 Comparison (X vs Y)' }];
+ const byCode = pageTypeTagOf('[t3] 2D vs 3D Animation', structures);
+ assert.equal(byCode?.structure.id, 'fl-t3-comparison');
+ assert.equal(withoutPageTypeTag('[t3] 2D vs 3D Animation', byCode!.tag), '2D vs 3D Animation');
+ assert.equal(pageTypeTagOf('Best studios [fl-t2-company-toplist]', structures)?.structure.id, 'fl-t2-company-toplist');
+ assert.equal(pageTypeTagOf('Medical animation [Type A] [T9]', structures), null);
+ assert.equal(pageTypeTagOf('No tag here', structures), null);
+});
+
+test('automatic page type lists the allowed structures and asks G1 for one id', async () => {
+ const { autoPageTypeInstruction } = await import('../src/lib/specMaps.ts');
+ const line = autoPageTypeInstruction([{ id: 'fl-t1-pillar-guide', name: 'T1 Pillar Guide', useWhen: 'what is [X]' }, { id: 'fl-t3-comparison', name: 'T3 Comparison', description: 'X vs Y' }]);
+ assert.match(line, /top-level "outlineStructureId"/);
+ assert.match(line, /"id":"fl-t1-pillar-guide","name":"T1 Pillar Guide","useWhen":"what is \[X\]"/);
+ assert.match(line, /"useWhen":"X vs Y"/);
+});

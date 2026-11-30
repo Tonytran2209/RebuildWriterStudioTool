@@ -485,6 +485,8 @@ export interface Article {
   step3ProcessTrace?: AIProcessTraceEvent[]
   step3SuggestedKeywords?: string[]
   outlineStructure?: OutlineStructureSnapshot | null
+  /** "auto": G1 chooses the outline structure (page type) from those allowed at G2; set when the batch was created that way. */
+  outlineStructureMode?: "auto" | null
   /** Introduction range from Settings › Workflow rules (G3), frozen when the draft is written; QC measures against it. */
   introductionBudget?: { min: number; max: number; paragraphs?: number }
   /** Conclusion heading and H1 keyword rule, frozen when the draft is written. Absent = "Conclusion", keyword required. */

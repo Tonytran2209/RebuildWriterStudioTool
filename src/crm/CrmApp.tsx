@@ -27,7 +27,6 @@ import "./crm.css"
 
 /* ─── helpers (same as the demo) ───────────────────────────────────────── */
 
-const TYPES = { A: ["So sánh format", "Format vs format"], B: ["So sánh khái niệm", "Concept comparison"], C: ["Nhiều lựa chọn", "Multiple options"], ED: ["Editorial", "Editorial"] } as const
 const STATUS = { queued: ["Queued", "gray"], running: ["Running", "blue"], failed: ["Failed (No-pass)", "red"], completed: ["AI Approved", "green"], attention: ["Needs attention", "red"] } as const
 const HUMAN = { not: ["Not Reviewed", "gray"], approved: ["Approved", "green"], revision: ["Needs Revision", "orange"] } as const
 const OBJ_META = {
@@ -85,7 +84,7 @@ export type CrmProps = {
   onDeleteArticle: (article: Article, batch?: boolean) => void
   onDeleteMany: (articles: Article[], batchIds: string[]) => Promise<void>
   onRetry: (article: Article) => Promise<void>
-  onCreate: (type: "comparison-seo" | "editorial-originality", plan: ContentPlan, items: ContentPlanItem[], batchSize?: 5 | 10 | 15 | 20, outlineStructure?: OutlineStructureSnapshot, options?: { forceBatch?: boolean; select?: boolean }) => Promise<void>
+  onCreate: (type: "comparison-seo" | "editorial-originality", plan: ContentPlan, items: ContentPlanItem[], batchSize?: 5 | 10 | 15 | 20, outlineStructure?: OutlineStructureSnapshot | "auto", options?: { forceBatch?: boolean; select?: boolean }) => Promise<void>
   onContentPlansChange: (plans: ContentPlan[], removedId?: string) => void
   onSaveConfig: (config: AppConfig, files: DocumentFile[], filesChanged: boolean) => Promise<void>
   onFilesSynced: (files: DocumentFile[], config?: AppConfig) => void
@@ -260,7 +259,8 @@ const STATUS_VI: Record<keyof typeof STATUS, string> = { queued: "Chờ chạy",
 const HUMAN_VI: Record<HumanStatus, string> = { not: "Chưa review", approved: "Đã duyệt", revision: "Cần sửa" }
 function StatusTag({ k }: { k: keyof typeof STATUS }) { const { tr } = useI18n(); return <Tag c={STATUS[k][1]}>{tr(STATUS_VI[k], STATUS[k][0])}</Tag> }
 function HumanTag({ h }: { h: HumanStatus }) { const { tr } = useI18n(); return <Tag c={HUMAN[h][1]}>{tr(HUMAN_VI[h], HUMAN[h][0])}</Tag> }
-function TypeTag({ t }: { t: CrmArticle["type"] }) { const { tr } = useI18n(); return <Tag c={({ A: "blue", B: "purple", C: "turq", ED: "pink" })[t]}>{t} · {tr(TYPES[t][0], TYPES[t][1])}</Tag> }
+/** Pipeline (SEO or Editorial) and page type (the outline structure, or "picked at G1" in automatic mode). */
+function TypeTag({ a }: { a: Pick<CrmArticle, "type" | "pageType"> }) { const { tr } = useI18n(); return <><Tag c={a.type === "ED" ? "pink" : "blue"}>{a.type === "ED" ? "Editorial" : "SEO"}</Tag>{a.pageType && <>&nbsp;<Tag c="gray">{a.pageType === "auto" ? tr("Tự chọn ở G1", "Picked at G1") : a.pageType}</Tag></>}</> }
 function GateTag({ a }: { a: CrmArticle }) {
   if (a.status === "completed") return <Tag c="green"><I n="check" />&nbsp;Completed</Tag>
   if (a.status === "queued") return <Tag c="gray">Queued</Tag>
@@ -324,7 +324,7 @@ function fieldsFor(ctx: Ctx, o: Obj, ago: (d?: string | null) => string, tr: (vi
     { key: "bar", label: "G1 · G2 · G3 · AI", icon: "progress", render: (r: CrmArticle) => <GateBar a={r} />, sortVal: (r: CrmArticle) => r.gate },
     { key: "status", label: "Status", icon: "progress-check", render: (r: CrmArticle) => <StatusTag k={r.status} /> },
     { key: "score", label: "AI score", icon: "gauge", num: true, render: (r: CrmArticle) => <ScoreTag s={r.score} t={t} />, sortVal: (r: CrmArticle) => r.score ?? -1 },
-    { key: "type", label: "Type", icon: "category", render: (r: CrmArticle) => <TypeTag t={r.type} /> },
+    { key: "type", label: "Type", icon: "category", render: (r: CrmArticle) => <TypeTag a={r} /> },
     { key: "planId", label: "Content Plan", icon: "list-details", render: (r: CrmArticle) => <PlanChip ctx={ctx} id={r.planId} /> },
     { key: "batch", label: "Batch", icon: "stack-2", render: (r: CrmArticle) => <BatchChip ctx={ctx} a={r} /> },
     { key: "human", label: "Human review", icon: "user-check", render: (r: CrmArticle) => r.status === "completed" ? <HumanTag h={r.human.status} /> : <span className="muted">—</span>, sortVal: (r: CrmArticle) => r.human.status },
@@ -353,7 +353,6 @@ function fieldsFor(ctx: Ctx, o: Obj, ago: (d?: string | null) => string, tr: (vi
     { key: "g", label: "Group", icon: "folder", render: (r: StorageDoc) => <><Tag c={STORAGE_GROUPS.find(g => g[0] === r.g)?.[1] ?? "gray"}>{r.g}</Tag>{r.guessed && <span className="s" title="Nhóm đang được đoán theo tên file. Mở tài liệu và chọn nhóm để xác nhận."> · đoán</span>}{r.file && knowledgeKindOf(r.file) && <span className="s"> · {knowledgeKindOf(r.file)}</span>}</> },
     { key: "st", label: "Status", icon: "progress-check", render: (r: StorageDoc) => { const [l, c] = docStatus(r); return <Tag c={c}>{r.st === "running" && <I n="loader-2" />}{l}</Tag> } },
     { key: "used", label: "Used at", icon: "git-merge", render: (r: StorageDoc) => r.used.map(u => <Tag key={u} c="blue" s={{ marginRight: 4 }}>{u === 4 ? "Final" : "G" + u}</Tag>) },
-    { key: "types", label: "Applies to types", icon: "category", render: (r: StorageDoc) => r.types.map(x => <Tag key={x} c="gray" s={{ marginRight: 4 }}>{x}</Tag>) },
     { key: "note", label: "Note", icon: "notes", render: (r: StorageDoc) => <span className="muted">{r.note}</span> },
     { key: "updatedAt", label: "Last update", icon: "calendar", render: (r: StorageDoc) => <span className="muted">{r.updatedAt ? ago(r.updatedAt) : ""}</span>, sortVal: (r: StorageDoc) => r.updatedAt ?? "" },
   ]
@@ -553,7 +552,7 @@ function KanbanView({ ctx, rows }: { ctx: Ctx; rows: CrmArticle[] }) {
       {items.map((a, i) => <div key={a.id} className="kcard" role="link" tabIndex={0} style={{ cursor: "pointer", animationDelay: `${ci * 45 + Math.min(i, 8) * 30}ms` }} onClick={() => go(`#/object/articles/${enc(a.id)}`)} onKeyDown={e => { if (e.key === "Enter") go(`#/object/articles/${enc(a.id)}`) }}>
         <div className="kt"><Av name={a.title} /><span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.title}</span></div>
         <div className="kf"><I n="progress" /><GateBar a={a} /></div>
-        <div className="kf"><I n="category" /><TypeTag t={a.type} /></div>
+        <div className="kf"><I n="category" /><TypeTag a={a} /></div>
         {a.planId && <div className="kf"><I n="list-details" /><PlanChip ctx={ctx} id={a.planId} /></div>}
         {a.score != null && <div className="kf"><I n="gauge" /><ScoreTag s={a.score} t={ctx.settings.threshold} />{a.status === "completed" && <HumanTag h={a.human.status} />}</div>}
         {a.status === "failed" && <><div className="kf" style={{ color: "var(--danger)" }}><I n="alert-triangle" />{a.failReason}</div><RetryButton ctx={ctx} a={a} /></>}
@@ -612,7 +611,7 @@ function ArticleShow({ ctx, id, initialTab }: { ctx: Ctx; id: string; initialTab
       {a.status === "failed" && <Frow icon="alert-triangle" label="Fail reason"><span style={{ color: "var(--danger)" }}>{a.failReason}</span></Frow>}
       <Frow icon="gauge" label="AI score">{a.score != null && <><ScoreTag s={a.score} t={ctx.settings.threshold} /><span className="muted" style={{ color: "var(--f3)" }}>&nbsp;/ {tr("ngưỡng", "threshold")} {ctx.settings.threshold}%</span></>}</Frow>
       <Frow icon="user-check" label="Human review">{a.status === "completed" ? <HumanTag h={a.human.status} /> : <span className="empty">—</span>}</Frow>
-      <Frow icon="category" label="Type"><TypeTag t={a.type} /></Frow>
+      <Frow icon="category" label="Type"><TypeTag a={a} /></Frow>
       <Frow icon="key" label="Keyword">{a.keyword}</Frow>
       <Frow icon="list-details" label="Content Plan"><PlanChip ctx={ctx} id={a.planId} /></Frow>
       <Frow icon="stack-2" label="Batch"><BatchChip ctx={ctx} a={a} /></Frow>
@@ -726,7 +725,7 @@ function PlanTopics({ ctx, p }: { ctx: Ctx; p: CrmPlan }) {
     try { ctx.onContentPlansChange([await trackHandoff(eventTimeStamp, () => startContentPlanClassification(p.id, ctx.config.railwayUrl, p.plan.status === "failed"))]) } catch (err) { toastErr(err) } finally { setClassifying(false) }
   }
   const orphans = p.articles.filter(a => !items.some(i => i.id === a.a.contentPlanItemId))
-  const article = (a: CrmArticle) => <div key={a.id} className="list-row" role="link" tabIndex={0} onClick={() => go(`#/object/articles/${enc(a.id)}`)} onKeyDown={e => { if (e.key === "Enter") go(`#/object/articles/${enc(a.id)}`) }}><TypeTag t={a.type} /><span className="grow">{a.title}</span><GateBar a={a} /><StatusTag k={a.status} /></div>
+  const article = (a: CrmArticle) => <div key={a.id} className="list-row" role="link" tabIndex={0} onClick={() => go(`#/object/articles/${enc(a.id)}`)} onKeyDown={e => { if (e.key === "Enter") go(`#/object/articles/${enc(a.id)}`) }}><TypeTag a={a} /><span className="grow">{a.title}</span><GateBar a={a} /><StatusTag k={a.status} /></div>
   return <div>
     {pending.length > 0 && <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10, color: "var(--f3)" }}>
       <I n="info-circle" /><span className="grow">{tr(`${pending.length} topic chưa chạy`, `${pending.length} topics not started`)} · Comparison {pending.filter(i => i.type === "comparison-seo").length} · Editorial {pending.filter(i => i.type !== "comparison-seo").length}</span>
@@ -841,7 +840,7 @@ function SidePanel({ ctx, title, icon, extra, children }: { ctx: Ctx; title: Rea
 }
 
 /** Split plan topics into batches by type and start them. needs-review topics run as editorial so none is dropped. */
-async function startPlanItems(ctx: Ctx, plan: ContentPlan, items: ContentPlanItem[], perBatch: number, structure: OutlineStructureSnapshot, onBatch: (n: number) => void) {
+async function startPlanItems(ctx: Ctx, plan: ContentPlan, items: ContentPlanItem[], perBatch: number, structure: OutlineStructureSnapshot | "auto", onBatch: (n: number) => void) {
   const byType: Array<["comparison-seo" | "editorial-originality", ContentPlanItem[]]> = [["comparison-seo", items.filter(i => i.type === "comparison-seo")], ["editorial-originality", items.filter(i => i.type !== "comparison-seo")]]
   let made = 0
   for (const [type, group] of byType)
@@ -858,7 +857,7 @@ function RunItemsPanel({ ctx, planId, ids }: { ctx: Ctx; planId: string; ids?: s
   const { tr } = useI18n()
   const p = ctx.plans.find(x => x.id === planId)
   const [per, setPer] = useState(ctx.settings.perBatch)
-  const [structure, setStructure] = useState<OutlineStructureSnapshot | null>(null)
+  const [structure, setStructure] = useState<OutlineStructureSnapshot | "auto" | null>(null)
   const [busy, setBusy] = useState("")
   if (!p) return null
   // Picked topics from the plan's Articles tab, else every not-started topic.
@@ -883,7 +882,7 @@ function RunItemsPanel({ ctx, planId, ids }: { ctx: Ctx; planId: string; ids?: s
       <div className="frow"><div className="flabel"><I n="stack-2" />Batches</div><div className="fval"><b>{batches} batch</b></div></div>
     </div>
     {pending.length > count("comparison-seo") && <div style={{ color: "var(--f3)", margin: "4px 0 8px" }}>{tr("Bài Editorial (kể cả \"Needs review\") chạy G1–G2 rồi dừng chờ người duyệt outline trong Chế độ thủ công, sau đó mới viết draft.", "Editorial articles (including \"Needs review\") run G1–G2, then wait for a person to approve the outline in Manual mode before drafting.")}</div>}
-    <div style={{ margin: "4px 0 12px" }}><StructureSelect files={ctx.files} allowedIds={ctx.config.stepConfigs[3]?.fileAccess?.rules ?? []} value={structure} onChange={setStructure} disabled={Boolean(busy)} /></div>
+    <div style={{ margin: "4px 0 12px" }}><StructureSelect files={ctx.files} allowedIds={ctx.config.stepConfigs[3]?.fileAccess?.rules ?? []} value={structure} onChange={setStructure} disabled={Boolean(busy)} allowAuto /></div>
     <button className="btn primary lg" style={{ width: "100%", justifyContent: "center" }} disabled={Boolean(busy) || !pending.length} onClick={e => void run(e.timeStamp)}><I n={busy ? "loader-2" : "player-play"} />{busy || "Generate"}</button>
   </SidePanel>
 }
@@ -899,7 +898,7 @@ function AddPlanPanel({ ctx }: { ctx: Ctx }) {
   const [source, setSource] = useState<"paste" | "file" | "google_doc" | "google_sheet">("paste")
   const [file, setFile] = useState<File | null>(null)
   const [url, setUrl] = useState("")
-  const [structure, setStructure] = useState<OutlineStructureSnapshot | null>(null)
+  const [structure, setStructure] = useState<OutlineStructureSnapshot | "auto" | null>(null)
   const [busy, setBusy] = useState("")
   const nameRef = useRef<HTMLInputElement>(null)
   const importedRef = useRef<ContentPlan | null>(null)
@@ -949,7 +948,7 @@ function AddPlanPanel({ ctx }: { ctx: Ctx }) {
       {ctx.isAdmin && <div className="frow"><div className="flabel"><I n="arrows-split" />Max parallel</div><div className="fval"><input aria-label="Max parallel" type="number" min={1} max={5} value={par} onChange={e => setPar(+e.target.value)} /></div></div>}
       <div className="frow"><div className="flabel"><I n="stack-2" />Batches</div><div className="fval">{source !== "paste" ? <span className="empty">{tr("tính sau khi đọc và phân loại plan", "counted after the plan is read and classified")}</span> : lines.length ? <>{lines.length} topic → <b>&nbsp;≈ {Math.ceil(lines.length / perBatch)} batch</b>&nbsp;<span className="empty">{tr("(chia theo type sau khi phân loại)", "(split by type after classification)")}</span></> : <span className="empty">—</span>}</div></div>
     </div>
-    <div style={{ margin: "4px 0 12px" }}><StructureSelect files={ctx.files} allowedIds={ctx.config.stepConfigs[3]?.fileAccess?.rules ?? []} value={structure} onChange={setStructure} disabled={Boolean(busy)} /></div>
+    <div style={{ margin: "4px 0 12px" }}><StructureSelect files={ctx.files} allowedIds={ctx.config.stepConfigs[3]?.fileAccess?.rules ?? []} value={structure} onChange={setStructure} disabled={Boolean(busy)} allowAuto /></div>
     <div style={{ borderTop: "1px solid var(--b2)", margin: "8px 0 12px" }} />
     <div role="tablist" aria-label={tr("Nguồn Content Plan", "Content Plan source")} style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 10 }}>
       {([["paste", "clipboard-text", tr("Dán topic", "Paste topics")], ["file", "upload", "File"], ["google_doc", "file-text", "Google Doc"], ["google_sheet", "table", "Google Sheet"]] as const).map(([id, icon, label]) => <button key={id} role="tab" aria-selected={source === id} className={`btn${source === id ? " primary" : ""}`} disabled={Boolean(busy)} onClick={() => setSource(id)}><I n={icon} />{label}</button>)}
@@ -1037,7 +1036,6 @@ function DocPanel({ ctx, id }: { ctx: Ctx; id: string }) {
     </div>
     <div className="fsec"><I n="git-merge" />&nbsp;Used at (Shipper)</div>
     <div className="box">{[1, 2, 3].map(g => <div key={g} className="box-row"><div className="grow">{GATES[g - 1].label}</div><button role="switch" aria-checked={d.used.includes(g)} aria-label={GATES[g - 1].label} className={`toggle${d.used.includes(g) ? " on" : ""}`} onClick={e => void flip(g, e.timeStamp)} /></div>)}</div>
-    <div className="fsec"><I n="category" />&nbsp;Applies to types</div><div>{d.types.map(t => <span key={t}><TypeTag t={t} /> </span>)}</div>
     {d.file && d.g === "Source data" && ctx.can("plans") && <PlanFromDoc ctx={ctx} file={d.file} />}
     {d.file && <DocDetails key={d.file.id} file={d.file} railwayUrl={ctx.config.railwayUrl} canEdit={ctx.isAdmin} onSave={saveFile} onGroup={saveGroup} onDelete={deleteFile} />}
   </SidePanel>

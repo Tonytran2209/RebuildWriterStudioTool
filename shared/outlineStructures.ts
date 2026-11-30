@@ -191,6 +191,21 @@ export function resolveOutlineSelection(files: Source[], allowedIds: string[], s
   // Resolve content on the server, never trust instructions submitted by a browser.
   return match;
 }
+/**
+ * Page-type tag written on a Content Plan row: "[T3]" (first word of a structure name) or "[fl-t3-comparison]"
+ * (a structure id), case-insensitive. Returns the first tag that names one of `structures`, else null.
+ */
+export function pageTypeTagOf<S extends { id: string; name: string }>(text: string, structures: S[]): { structure: S; tag: string } | null {
+  for (const match of text.matchAll(/\[([^\]\n]{1,80})\]/g)) {
+    const key = match[1].trim().toLowerCase();
+    const structure = structures.find(s => s.id.toLowerCase() === key || s.name.trim().split(/\s+/)[0].toLowerCase() === key);
+    if (structure) return { structure, tag: match[0] };
+  }
+  return null;
+}
+/** The row text without its page-type tag, for the article title and topic. */
+export const withoutPageTypeTag = (text: string, tag: string) => text.replace(tag, '').replace(/\s{2,}/g, ' ').trim();
+
 export function outlineSelectionUpdates(outlineStructure: OutlineStructureSnapshot) {
   return { outlineStructure, outlineNeedsRegeneration: true, draftNeedsRegeneration: true, editorialApproval: null, qualityReport: null, status: 'in_progress' as const, completedAt: null };
 }

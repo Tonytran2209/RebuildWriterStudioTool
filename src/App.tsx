@@ -1,4 +1,4 @@
-import type { OutlineStructureSnapshot } from '../shared/outlineStructures';
+import { pageTypeTagOf, readOutlineStructures, withoutPageTypeTag, type OutlineStructureSnapshot } from '../shared/outlineStructures';
 import { useState, useEffect, useCallback, useRef } from "react"
 import type {
   Article,
@@ -236,7 +236,8 @@ export default function App() {
     plan: ContentPlan,
     items: ContentPlanItem[],
     batchSize?: 5 | 10 | 15 | 20,
-    outlineStructure?: OutlineStructureSnapshot,
+    /** A structure for every topic, or "auto": G1 picks one per topic. A page-type tag on a plan row ([T3]) wins over both. */
+    outlineStructure?: OutlineStructureSnapshot | "auto",
     options: { forceBatch?: boolean; select?: boolean } = {},
   ) => {
     const activityId = `activity-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -246,13 +247,16 @@ export default function App() {
     setSyncStatus("saving")
     const saved: Article[] = []
     try {
+      const allowedStructures = readOutlineStructures(files, config.stepConfigs?.[3]?.fileAccess?.rules ?? []).structures
       const records = items.map((item, index): Article => {
+        const tagged = pageTypeTagOf(`${item.title} ${item.sourceLine ?? ""}`, allowedStructures)
+        const title = tagged ? withoutPageTypeTag(item.title, tagged.tag) : item.title
+        const structure = tagged?.structure ?? outlineStructure
         const snapshot = {
           id: item.id,
-          label: item.title,
+          label: title,
           description: item.sourceLine,
           keywords: item.keywords,
-          typeGroup: type === "comparison-seo" ? "A" as const : "C" as const,
           wave: "Current activity",
           timeframe: new Date().toISOString().slice(0, 10),
           contentPlanEvidence: item.sourceLine,
@@ -261,8 +265,8 @@ export default function App() {
         return {
           ...createNewArticle(),
           id: `art-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
-          title: item.title,
-          topic: item.title,
+          title,
+          topic: title,
           keywords: item.keywords.join(", "),
           activityType: type,
           activityKind: isBatch ? "batch" : "single",
@@ -275,7 +279,8 @@ export default function App() {
           contentPlanSourceItemId: item.id,
           contentPlanItemId: item.id,
           batchSize,
-          outlineStructure: isBatch ? outlineStructure : undefined,
+          outlineStructure: isBatch && structure !== "auto" ? structure : undefined,
+          outlineStructureMode: isBatch && structure === "auto" ? "auto" : undefined,
           batchStatus: isBatch ? "queued" : undefined,
           contentType:
             type === "comparison-seo"

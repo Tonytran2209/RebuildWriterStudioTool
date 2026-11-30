@@ -45,6 +45,11 @@ Nguồn gốc: 14 file trong `Brand context/md/` được gộp thành 7 file (b
 - H1 chứa keyword chính: bật
 - Phân tích đối thủ: bật
 
+## Chọn dạng bài khi tạo batch
+
+- Chọn một khung (T1–T4) cho cả batch, hoặc **"Tự chọn theo keyword"**: G1 chọn khung cho từng topic theo intent của keyword.
+- Ghi nhãn ở dòng topic trong Content Plan để chốt dạng bài cho topic đó, ví dụ `[T3] 2D vs 3D Animation for Training`. Nhãn thắng cả hai chế độ trên và được bỏ khỏi tiêu đề bài.
+
 Độ dài bài không đặt trong Settings: AI lập outline với số từ cho từng section, độ dài bài = tổng các section + mở bài + kết bài. Dạng bài của cả batch là khung outline chọn lúc tạo batch; G1 viết Article Spec theo đúng dạng bài đó.
 
 ## Việc chủ sở hữu cần chốt

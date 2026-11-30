@@ -52,3 +52,9 @@ The introduction contract is `introParagraphs` paragraph(s) (default one) within
 QC identity includes the frozen definition, outline, evidence mapping, draft, spec, target and other source/rule inputs. The current contents of the selected generator MD are excluded: the frozen snapshot already supplies that input. Editing/replacing that MD does not silently invalidate an unchanged article; explicitly selecting its new version does. Other evidence source changes still invalidate QC. QC v9 reports require a one-time explicit re-check after upgrading.
 
 Incomplete/malformed semantic responses are review-process states, not invented content failures. Preserve the draft, mark a blocking `semantic-review-schema` warning, name missing checks and offer explicit Re-check & Fix. Batch persists process reports and semantic identities/checks for browser continuation; provider/schema failures cannot mark an article complete. Advisory content warnings remain non-blocking except evidence and explicit blocking violations. No paid automatic browser retries are added; explicit re-check may request missing checks.
+
+## Automatic choice and Content Plan tags (2026-11-30)
+
+- Batch creation may pick "Choose by keyword (AI picks at G1)" instead of one structure. The article is saved with `outlineStructureMode: "auto"` and no structure; G1 returns `outlineStructureId` from the structures allowed at G2, and the server freezes that structure before G2. An invalid id stops the article.
+- A Content Plan row may carry a page-type tag: `[T3]` (first word of a structure name) or `[fl-t3-comparison]` (structure id). The tag selects that structure for the row in either mode and is removed from the article title.
+- The A/B/C content-type labels were hard-coded from the activity (SEO = A, Editorial = C) and never reached the AI; the CRM now shows pipeline + page type instead.

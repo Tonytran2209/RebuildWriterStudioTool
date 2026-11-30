@@ -7,7 +7,8 @@ import { articleSpecFingerprint } from "../lib/articleSpec.ts"
 // Vocabulary of twenty-demo-ui pipeline-crm.html, filled from real Writer Studio records.
 export type CrmStatus = "queued" | "running" | "failed" | "completed"
 export type HumanStatus = "not" | "approved" | "revision"
-export type ArticleType = "A" | "B" | "C" | "ED"
+/** Pipeline the topic runs in (Content Plan classification): SEO, or Editorial (stops after G2 for outline approval). */
+export type ArticleType = "SEO" | "ED"
 
 export const GATES = [
   { id: 1, label: "G1 Research / Topic", short: "G1", color: "purple", icon: "bulb", step: 2 },
@@ -23,6 +24,8 @@ export type CrmArticle = {
   topic: string
   keyword: string
   type: ArticleType
+  /** Page type: the outline structure name, "auto" while G1 has not chosen one yet, else empty. */
+  pageType?: string
   status: CrmStatus
   /** 0 queued, 1–3 gates, 4 AI approval, 5 completed. */
   gate: number
@@ -48,7 +51,8 @@ export function toCrmArticle(a: Article, settings: PipelineSettings): CrmArticle
     title: a.title?.trim() || a.topic || "Bài viết",
     topic: a.contentPlanInput && a.topic ? a.topic : a.topic || a.title,
     keyword: a.articleSpec?.primaryQuery || a.keywords?.split(",")[0]?.trim() || "",
-    type: (a.activityType === "editorial-originality" ? "ED" : a.selectedContentTypeSnapshot?.typeGroup ?? "A") as ArticleType,
+    type: (a.activityType === "editorial-originality" ? "ED" : "SEO") as ArticleType,
+    pageType: a.outlineStructure?.name ?? (a.outlineStructureMode === "auto" ? "auto" : undefined),
     score: approval.score,
     human: a.humanReview
       ? { status: (a.humanReview.status === "approved" ? "approved" : "revision") as HumanStatus, reviewer: a.humanReview.reviewer, comment: a.humanReview.comment, at: a.humanReview.reviewedAt }
@@ -112,7 +116,7 @@ export function plansOf(contentPlans: ContentPlan[], articles: CrmArticle[], set
 /* ─── Storage (4 groups) over real Knowledge & Rules files ─────────────── */
 
 export const STORAGE_GROUPS = [["Domain Knowledge", "red"], ["Playbooks", "purple"], ["Standards", "sky"], ["Source data", "turq"]] as const
-export type StorageDoc = { id: string; g: string; /** Group guessed from the file name: no saved group yet. */ guessed?: boolean; name: string; st: "ok" | "partial" | "draft" | "missing" | "running"; used: number[]; types: ArticleType[]; note: string; updatedAt?: string; file?: DocumentFile; planId?: string }
+export type StorageDoc = { id: string; g: string; /** Group guessed from the file name: no saved group yet. */ guessed?: boolean; name: string; st: "ok" | "partial" | "draft" | "missing" | "running"; used: number[]; note: string; updatedAt?: string; file?: DocumentFile; planId?: string }
 
 const SHIP_STEPS = [2, 3, 4] as const
 /** Groups a document can be added to; Source data comes in through the Content Plan upload instead. */
@@ -134,14 +138,14 @@ export function storageDocs(files: DocumentFile[], config: AppConfig, contentPla
   const real: StorageDoc[] = files.filter(f => f.category === "kb" || f.category === "rules").map(file => ({
     id: file.id, g: groupOf(file), guessed: file.category === "rules" && storageGroupInfo(file).guessed, name: file.name, st: file.scanStatus === "error" ? "partial" : groupOf(file) === "Source data" ? "draft" : "ok", used: usedAt(file, config),
     // A plan-like reference file is not a Content Plan until it is imported through Add Plan.
-    types: ["A", "B", "C", "ED"], note: file.scanStatus === "error" ? "Không đọc được nội dung" : groupOf(file) === "Source data" ? "Tài liệu tham khảo · chưa tạo Content Plan" : "", updatedAt: file.contentUpdatedAt || file.uploadedAt, file,
+    note: file.scanStatus === "error" ? "Không đọc được nội dung" : groupOf(file) === "Source data" ? "Tài liệu tham khảo · chưa tạo Content Plan" : "", updatedAt: file.contentUpdatedAt || file.uploadedAt, file,
   }))
   // Imported Content Plans are the topic source for G1; they are added through Add Plan, not Storage.
   // totalArticles counts created articles, so the topic count comes from the plan's classified items.
   const plans: StorageDoc[] = contentPlans.map(plan => { const topics = (plan.items ?? []).filter(i => i.status !== "archived").length
     const st = plan.status === "processing" ? "running" : plan.status === "failed" ? "partial" : topics ? "ok" : "draft"
     const state = plan.status === "processing" ? "AI đang phân tích topic" : plan.status === "failed" ? `phân tích lỗi${plan.classificationError ? `: ${plan.classificationError}` : ""}` : topics ? `${topics} topic` : "chưa phân loại topic"
-    return { id: `plan-${plan.id}`, planId: plan.id, g: "Source data", name: plan.name, st, used: [1], types: ["A", "B", "C", "ED"], note: `Content Plan · ${state}${plan.status === "archived" ? " · archived" : ""}`, updatedAt: plan.updatedAt } })
+    return { id: `plan-${plan.id}`, planId: plan.id, g: "Source data", name: plan.name, st, used: [1], note: `Content Plan · ${state}${plan.status === "archived" ? " · archived" : ""}`, updatedAt: plan.updatedAt } })
   return [...real, ...plans]
 }
 

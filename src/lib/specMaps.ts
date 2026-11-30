@@ -25,6 +25,17 @@ export function batchPageTypeInstruction(structure?: { name?: string; descriptio
   ].filter(Boolean).join('\n');
 }
 
+/**
+ * G1 line when the batch lets the AI choose the page type: the allowed outline structures, one of which G1
+ * returns as outlineStructureId. The server checks the id and freezes that structure before G2.
+ */
+export function autoPageTypeInstruction(structures: Array<{ id: string; name: string; useWhen?: string; description?: string }>) {
+  return [
+    'PAGE TYPE (choose one for this article): pick the outline structure whose "use when" best matches the primary query and its search intent. Return its id as top-level "outlineStructureId" next to "articleSpec" and "ideas". articleSpec.pageType must name it, and pageTypeReason must say why it serves the query better than the other choices.',
+    `ALLOWED OUTLINE STRUCTURES: ${JSON.stringify(structures.map(({ id, name, useWhen, description }) => ({ id, name, useWhen: useWhen || description || '' })))}`,
+  ].join('\n');
+}
+
 const text = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max);
 const strings = (value: unknown, count: number, max: number) => (Array.isArray(value) ? value : []).map(item => text(item, max)).filter(Boolean).slice(0, count);
 const objects = (value: unknown, count: number) => (Array.isArray(value) ? value : []).filter(item => item && typeof item === 'object').slice(0, count) as Array<Record<string, unknown>>;
