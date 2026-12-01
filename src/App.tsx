@@ -191,7 +191,7 @@ export default function App() {
     (id: string, updates: Partial<Article>, options: ArticleUpdateOptions = {}) => {
       const previous = articlesRef.current.find((article) => article.id === id)
       if (deletingOrDeletedIds.current.has(id)) return Promise.resolve(false)
-      if (previous && isArticleCompleted(previous) && Object.keys(updates).some(key => key !== "currentStep" && key !== "humanReview" && key !== "approvedArticle")) return Promise.resolve(false)
+      if (previous && isArticleCompleted(previous) && Object.keys(updates).some(key => key !== "currentStep" && key !== "humanReview" && key !== "approvedArticle" && key !== "draft" && key !== "manualDraftEdit")) return Promise.resolve(false)
       setArticles((prev) =>
         prev.map((a) =>
           a.id === id

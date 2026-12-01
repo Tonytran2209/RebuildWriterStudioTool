@@ -462,3 +462,22 @@
 @keyframes crm-spin{to{transform:rotate(360deg)}}
 .crm .ti-loader-2{display:inline-block;animation:crm-spin 1s linear infinite}
 @media (prefers-reduced-motion:reduce){.crm .ti-loader-2{animation:none}}
+/* Final Article: hand edit + comments pinned to passages */
+.crm .final-wrap{position:relative;display:grid;grid-template-columns:minmax(0,720px) 300px;gap:24px;align-items:start}
+.crm .final-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px;font-size:12px}
+.crm .final-edit{width:100%;min-height:70vh;padding:12px;border:1px solid var(--b2);border-radius:6px;background:var(--bg1);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.6;resize:vertical}
+.crm .final-add{position:absolute;left:0;z-index:5;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.crm .cmt-mark{background:rgba(255,196,0,.28);color:inherit;border-bottom:2px solid rgba(255,170,0,.8);cursor:pointer;padding:0}
+.crm .cmt-mark.on{background:rgba(255,170,0,.5)}
+.crm .final-side{position:sticky;top:0;max-height:calc(100vh - 140px);overflow:auto;display:flex;flex-direction:column;gap:8px}
+.crm .final-side-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;padding-bottom:4px;border-bottom:1px solid var(--b2)}
+.crm .cmt{border:1px solid var(--b2);border-radius:6px;padding:8px 10px;background:var(--bg1);font-size:13px;display:flex;flex-direction:column;gap:6px;cursor:pointer}
+.crm .cmt.on{border-color:var(--accent)}
+.crm .cmt.done{opacity:.65}
+.crm .cmt-head{display:flex;align-items:center;gap:6px;font-size:12px}
+.crm .cmt-quote{border-left:3px solid rgba(255,170,0,.8);padding-left:8px;color:var(--f3);font-size:12px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.crm .cmt-gone{color:var(--danger);margin-top:2px}
+.crm .cmt-body{white-space:pre-wrap;line-height:1.5}
+.crm .cmt textarea{width:100%;border:1px solid var(--b2);border-radius:4px;padding:6px;background:var(--bg0, transparent);resize:vertical}
+.crm .cmt-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+@media (max-width:1100px){.crm .final-wrap{grid-template-columns:minmax(0,1fr)}.crm .final-side{position:static;max-height:none}}

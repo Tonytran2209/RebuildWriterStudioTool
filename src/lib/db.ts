@@ -1,4 +1,4 @@
-import type { Article, AppConfig, DocumentFile, WebsiteContentRecord } from "../types"
+import type { Article, AppConfig, ArticleComment, DocumentFile, WebsiteContentRecord } from "../types"
 
 const AUTH_STORAGE_KEY = "writer:auth-session"
 
@@ -559,6 +559,21 @@ export async function getArticleStages(id: string): Promise<ArticleStageVersion[
 /** Ask the Mac runner (launchd service) to finish its calls and restart; it picks this up on its next heartbeat (≤15 s). */
 export async function restartRunner(): Promise<NonNullable<BackendStatus["localRunner"]>> {
   return (await railwayRequest<{ localRunner: NonNullable<BackendStatus["localRunner"]> }>("/api/runner/restart", jsonRequest("POST", {}))).localRunner
+}
+
+/** Comments on passages of an article's final text (Final Article tab). Each call answers with the article's full list. */
+const commentsPath = (id: string, commentId?: string) => `/api/articles/${encodeURIComponent(id)}/comments${commentId ? `/${encodeURIComponent(commentId)}` : ""}`
+export async function listArticleComments(id: string): Promise<ArticleComment[]> {
+  return (await railwayRequest<{ comments: ArticleComment[] }>(commentsPath(id))).comments ?? []
+}
+export async function addArticleComment(id: string, input: { quote: string; prefix: string; suffix: string; body: string }): Promise<ArticleComment[]> {
+  return (await railwayRequest<{ comments: ArticleComment[] }>(commentsPath(id), jsonRequest("POST", input))).comments ?? []
+}
+export async function updateArticleComment(id: string, commentId: string, change: { read?: true; resolved?: boolean }): Promise<ArticleComment[]> {
+  return (await railwayRequest<{ comments: ArticleComment[] }>(commentsPath(id, commentId), jsonRequest("PATCH", change))).comments ?? []
+}
+export async function deleteArticleComment(id: string, commentId: string): Promise<ArticleComment[]> {
+  return (await railwayRequest<{ comments: ArticleComment[] }>(commentsPath(id, commentId), { method: "DELETE" })).comments ?? []
 }
 
 /** Regenerate an article from a gate (1 Core Idea, 2 Outline, 3 Draft, 4 AI review) through the batch runner. */

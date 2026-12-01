@@ -22,6 +22,7 @@ import { constants as fsConstants } from "node:fs"
 import { fileURLToPath } from "url"
 import { generate, getAvailableProviders } from "./providers.ts"
 import { localRunnerRouter, requestRunnerRestart, runnerStatus } from "./localRunner.ts"
+import { addComment, removeComment, updateComment } from "./articleComments.ts"
 import { assertStructuredDraftFields, isCompleteStructuredDraft, structuredDraftTokenBudget } from "./draftContract.ts"
 import { isCompleteSemanticReview, semanticReviewTokenBudget } from "./semanticReviewContract.ts"
 import {
@@ -233,7 +234,9 @@ app.use("/api", async (req: AuthenticatedRequest, res, next) => {
     if (adminOnly && req.auth.role !== "admin") return res.status(403).json({ error: "Chỉ admin mới được phép quản trị cấu hình và knowledge base." })
     // Reviewers read everything but only write human review results on an article.
     const reviewWrite = req.method === "PUT" && /^\/articles\/[^/]+$/.test(req.path) && Object.keys(req.body ?? {}).every(field => field === "humanReview" || field === "approvedArticle")
-    if (req.auth.role === "reviewer" && req.method !== "GET" && !reviewWrite && req.path !== "/monitoring/ui-sample")
+    // Every role may comment on an article's final text (Final Article tab).
+    const commentWrite = /^\/articles\/[^/]+\/comments(\/[^/]+)?$/.test(req.path)
+    if (req.auth.role === "reviewer" && req.method !== "GET" && !reviewWrite && !commentWrite && req.path !== "/monitoring/ui-sample")
       return res.status(403).json({ error: "Reviewer chỉ được duyệt bài." })
     next()
   } catch (error) {
@@ -4720,14 +4723,21 @@ app.put("/api/articles/:id", async (req, res) => {
           const reopening = updates.status === "review" && updates.completedAt === null &&
             fields.every(field => field === "status" || field === "completedAt")
           // Human review and the Approved Article flag judge the finished text, so they may be recorded after completion.
-          if (!reopening && fields.some(field => field !== "currentStep" && field !== "aiUsageByStep" && field !== "humanReview" && field !== "approvedArticle"))
+          // A person may also polish the final text by hand (Final Article › Edit).
+          if (!reopening && fields.some(field => field !== "currentStep" && field !== "aiUsageByStep" && field !== "humanReview" && field !== "approvedArticle" && field !== "draft"))
             throw new Error("ARTICLE_COMPLETED:Hãy mở lại bài viết trước khi chỉnh sửa.")
         }
+        const { comments: _commentsHaveTheirOwnRoutes, manualDraftEdit: _setByTheServer, ...fields } = updates
         const next = {
           ...existing,
-          ...updates,
+          ...fields,
           id,
           updatedAt: new Date().toISOString(),
+        }
+        if (typeof fields.draft === "string" && fields.draft !== existing.draft) {
+          // A pipeline still writing this article would overwrite the hand edit.
+          if (activeBatchManualMutationError(existing)) throw new Error(activeBatchManualMutationError(existing)!)
+          next.manualDraftEdit = { by: (req as AuthenticatedRequest).auth?.email ?? "", at: next.updatedAt }
         }
         if (Object.prototype.hasOwnProperty.call(updates, "outlineStructure") && activeBatchManualMutationError(existing)) throw new Error(activeBatchManualMutationError(existing)!)
         if (Object.prototype.hasOwnProperty.call(updates, "outlineStructure") && JSON.stringify(updates.outlineStructure) !== JSON.stringify(existing.outlineStructure)) {
@@ -4784,6 +4794,35 @@ app.put("/api/articles/:id", async (req, res) => {
     })
   }
 })
+
+/** Comments on a passage of the final text: add, mark read / resolve / reopen, delete (author or admin). */
+async function changeArticleComments(req: AuthenticatedRequest, res: express.Response, change: (comments: any[], actor: { email: string; role: string }) => any[]) {
+  try {
+    const actor = { email: req.auth?.email ?? "", role: req.auth?.role ?? "user" }
+    const id = String(req.params.id)
+    const article = await serializeByKey(articleMutationQueues, id, async () => {
+      const existing = await kvGet<any>(`${ARTICLE_PREFIX}${id}`) ?? (await loadArticles()).find(item => item.id === id)
+      if (!existing) throw new Error("COMMENT_NOT_FOUND:Bài viết không tồn tại.")
+      const next = { ...existing, comments: change(existing.comments ?? [], actor) }
+      await kvSet(`${ARTICLE_PREFIX}${next.id}`, next)
+      await projectArticle(next)
+      return next
+    })
+    res.json({ comments: article.comments })
+  } catch (err: any) {
+    const [code, ...rest] = String(err?.message ?? "").split(":")
+    const status = { COMMENT_INVALID: 400, COMMENT_FORBIDDEN: 403, COMMENT_NOT_FOUND: 404 }[code]
+    res.status(status ?? 500).json({ error: status ? rest.join(":") : err.message })
+  }
+}
+app.get("/api/articles/:id/comments", async (req, res) => {
+  const article = await kvGet<any>(`${ARTICLE_PREFIX}${req.params.id}`) ?? (await loadArticles()).find(item => item.id === req.params.id)
+  if (!article) return res.status(404).json({ error: "Bài viết không tồn tại." })
+  res.json({ comments: article.comments ?? [] })
+})
+app.post("/api/articles/:id/comments", (req: AuthenticatedRequest, res) => changeArticleComments(req, res, (list, actor) => addComment(list, req.body, actor)))
+app.patch("/api/articles/:id/comments/:commentId", (req: AuthenticatedRequest, res) => changeArticleComments(req, res, (list, actor) => updateComment(list, String(req.params.commentId), req.body, actor)))
+app.delete("/api/articles/:id/comments/:commentId", (req: AuthenticatedRequest, res) => changeArticleComments(req, res, (list, actor) => removeComment(list, String(req.params.commentId), actor)))
 
 app.delete("/api/articles/:id", async (req, res) => {
   try {

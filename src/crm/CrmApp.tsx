@@ -9,6 +9,7 @@ import { markdownToHtml, normalizeDraftOutput } from "../lib/draftExport"
 import { buildBatchZip } from "../lib/zipExport"
 import { inReviewSample, pipelineSettings, type RerunGate } from "../lib/pipeline"
 import ManualTab from "./ManualTab"
+import FinalArticle from "./FinalArticle"
 import { draftWithoutImagePlaceholders, step4ChecklistDocs } from "../lib/qualityPolicy"
 
 // Drafts saved before the image step was removed may still hold image placeholders.
@@ -622,7 +623,7 @@ function ArticleShow({ ctx, id, initialTab }: { ctx: Ctx; id: string; initialTab
   const tabs: Array<[string, string, string, (number | string)?]> = [["final", "file-text", "Final Article"], ["review", "checklist", "AI Review", failed || ""], ["history", "history", "Generation History", [ideas.length, a.a.outline?.length, a.a.draft?.trim()].filter(Boolean).length], ["timeline", "timeline-event", "Timeline"]]
   if (ctx.can("manual")) tabs.push(["manual", "adjustments", tr("Chế độ thủ công", "Manual mode")])
   return <ShowShell crumbs={<><a className="crumb" href="#/objects/articles">Articles</a><span className="crumb">/</span>{a.title}</>} actions={actions} left={left} tabs={tabs} tab={tab} setTab={setTab}>
-    {tab === "final" && <FinalTab a={a} />}
+    {tab === "final" && <FinalTab ctx={ctx} a={a} />}
     {tab === "review" && <ReviewTab ctx={ctx} a={a} />}
     {tab === "history" && <HistoryTab ctx={ctx} a={a} />}
     {tab === "timeline" && <TimelineTab ctx={ctx} a={a} />}
@@ -630,17 +631,12 @@ function ArticleShow({ ctx, id, initialTab }: { ctx: Ctx; id: string; initialTab
   </ShowShell>
 }
 
-function FinalTab({ a }: { a: CrmArticle }) {
+function FinalTab({ ctx, a }: { ctx: Ctx; a: CrmArticle }) {
   const { tr } = useI18n()
   if (!a.a.draft?.trim()) return <div className="empty-state"><I n="hourglass" /><h3>{tr("Chưa có bài", "No article yet")}</h3><span>{tr("Bài xuất hiện khi G3 Final Article chọn được option đạt ngưỡng.", "Appears once G3 Final Article selects an option above the threshold.")}</span></div>
-  const h1 = a.a.draft.match(/^#\s+(.+)$/m)?.[1]?.trim() || a.title
-  return <div style={{ maxWidth: 720 }}>
-    <div className="box" style={{ marginBottom: 20 }}>
-      <div className="box-row"><div className="grow"><div className="s">Meta title · {h1.length} chars</div>{h1}</div></div>
-      
-    </div>
-    <article className="crm-draft" dangerouslySetInnerHTML={{ __html: markdownToHtml(readable(a.a.draft)) }} />
-  </div>
+  // Operators and admins edit the text; every role comments.
+  return <FinalArticle article={a.a} title={a.title} me={ctx.user} canEdit={ctx.can("manual")}
+    onSaveDraft={draft => ctx.onUpdateArticle(a.id, { draft, manualDraftEdit: { by: ctx.user.email, at: new Date().toISOString() } })} />
 }
 
 const GROUP_COLOR: Record<string, string> = { seo: "purple", brand: "pink", evidence: "turq", differentiation: "orange", ai: "blue" }

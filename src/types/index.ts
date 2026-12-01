@@ -516,6 +516,10 @@ export interface Article {
   humanReview?: HumanReview | null
   /** Human-confirmed example for G2/G3 (Storage › Approved Articles). */
   approvedArticle?: { by: string; at: string } | null
+  /** Last hand edit of the final text (Final Article › Edit); set by the server. */
+  manualDraftEdit?: { by: string; at: string } | null
+  /** Comments pinned to passages of the final text; read and changed through /api/articles/:id/comments. */
+  comments?: ArticleComment[]
   workflowRuleSnapshots?: Partial<Record<2 | 3 | 4, WorkflowRuleSnapshot>>
   aiUsageByStep?: Partial<Record<1 | 2 | 3 | 4, AICallUsage[]>>
   batchStepRuns?: BatchStepRun[]
@@ -671,4 +675,18 @@ export interface ActionDataSource {
   airtableKey?: string
   airtableBase?: string
   airtableTable?: string
+}
+
+export interface ArticleComment {
+  id: string
+  quote: string
+  prefix: string
+  suffix: string
+  body: string
+  author: string
+  authorRole: string
+  createdAt: string
+  readBy: string[]
+  resolvedBy?: string | null
+  resolvedAt?: string | null
 }
