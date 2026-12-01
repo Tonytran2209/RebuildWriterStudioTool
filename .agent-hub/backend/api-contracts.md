@@ -11,7 +11,7 @@ All endpoints are served by Railway. Authenticated client calls use `src/lib/db.
 | --- | --- | --- |
 | Auth | `/api/auth/*` | Backend |
 | AI generation | Batch runner (`/api/batches/*`), `/api/seo/research` | Backend/workflow |
-| Article comments | `GET/POST /api/articles/:id/comments`, `PATCH/DELETE /api/articles/:id/comments/:commentId` (all roles; delete: author or admin). Stored on the article as `comments[]` (`backend/articleComments.ts`); anchor = quote + prefix/suffix, matched without whitespace in the rendered text. `PUT /api/articles/:id` ignores `comments` and `manualDraftEdit` from the client; a changed `draft` sets `manualDraftEdit {by, at}` and is allowed on completed articles | Backend |
+| Article comments | `GET/POST /api/articles/:id/comments`, `PATCH/DELETE /api/articles/:id/comments/:commentId`, `POST /api/articles/:id/comments/:commentId/replies`, `DELETE …/replies/:replyId` (all roles; delete: author or admin). Stored in their own kv key `writer:article-comments:<id>` (one small write per change, serialized per article, never rewrites the article); the first version's `article.comments` is still read when that key is missing (`backend/articleComments.ts`). Anchor = quote + prefix/suffix, matched without whitespace in the rendered text. `PUT /api/articles/:id` ignores `comments` and `manualDraftEdit` from the client; a changed `draft` sets `manualDraftEdit {by, at}` and is allowed on completed articles | Backend |
 | Mac CLI runner | `/runner/*` (runner token), `POST /api/runner/restart` (see `local-runner.md`) | Backend |
 | Articles | `/api/articles/*` | Backend + database |
 | Content plans | `/api/content-plans/*` | Backend + database |

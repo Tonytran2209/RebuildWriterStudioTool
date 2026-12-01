@@ -481,3 +481,15 @@
 .crm .cmt textarea{width:100%;border:1px solid var(--b2);border-radius:4px;padding:6px;background:var(--bg0, transparent);resize:vertical}
 .crm .cmt-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 @media (max-width:1100px){.crm .final-wrap{grid-template-columns:minmax(0,1fr)}.crm .final-side{position:static;max-height:none}}
+.crm .rte-bar{position:sticky;top:0;z-index:4;background:var(--bg0, var(--bg1));padding:6px 0;border-bottom:1px solid var(--b2)}
+.crm .rte-bar select{height:28px;border:1px solid var(--b2);border-radius:4px;background:var(--bg1);padding:0 6px}
+.crm .rte{outline:none;border:1px solid var(--b2);border-radius:6px;padding:16px 20px;min-height:60vh;background:var(--bg1)}
+.crm .rte:focus{border-color:var(--accent)}
+.crm .rte .img-ph{display:inline-block;margin:8px 0;padding:6px 10px;border:1px dashed var(--b2);border-radius:4px;color:var(--f3);font-size:12px;user-select:none}
+.crm .cmt.unread{border-left:3px solid var(--accent)}
+.crm .cmt-reply{margin-left:10px;padding-left:10px;border-left:2px solid var(--b2);display:flex;flex-direction:column;gap:4px}
+.crm .cmt-compose{display:flex;flex-direction:column;gap:6px}
+.crm .cmt-compose textarea{width:100%;border:1px solid var(--b2);border-radius:4px;padding:6px;background:transparent;resize:vertical;font:inherit}
+.crm .link-btn{align-self:flex-start;border:0;background:none;padding:0;color:var(--f3);font-size:12px;cursor:pointer}
+.crm .link-btn:hover{color:var(--danger)}
+.crm .cmt-head .av{width:20px;height:20px;font-size:11px}

@@ -22,7 +22,7 @@ import { constants as fsConstants } from "node:fs"
 import { fileURLToPath } from "url"
 import { generate, getAvailableProviders } from "./providers.ts"
 import { localRunnerRouter, requestRunnerRestart, runnerStatus } from "./localRunner.ts"
-import { addComment, removeComment, updateComment } from "./articleComments.ts"
+import { addComment, addReply, removeComment, removeReply, updateComment } from "./articleComments.ts"
 import { assertStructuredDraftFields, isCompleteStructuredDraft, structuredDraftTokenBudget } from "./draftContract.ts"
 import { isCompleteSemanticReview, semanticReviewTokenBudget } from "./semanticReviewContract.ts"
 import {
@@ -235,7 +235,7 @@ app.use("/api", async (req: AuthenticatedRequest, res, next) => {
     // Reviewers read everything but only write human review results on an article.
     const reviewWrite = req.method === "PUT" && /^\/articles\/[^/]+$/.test(req.path) && Object.keys(req.body ?? {}).every(field => field === "humanReview" || field === "approvedArticle")
     // Every role may comment on an article's final text (Final Article tab).
-    const commentWrite = /^\/articles\/[^/]+\/comments(\/[^/]+)?$/.test(req.path)
+    const commentWrite = /^\/articles\/[^/]+\/comments(\/[^/]+(\/replies(\/[^/]+)?)?)?$/.test(req.path)
     if (req.auth.role === "reviewer" && req.method !== "GET" && !reviewWrite && !commentWrite && req.path !== "/monitoring/ui-sample")
       return res.status(403).json({ error: "Reviewer chỉ được duyệt bài." })
     next()
@@ -4795,34 +4795,48 @@ app.put("/api/articles/:id", async (req, res) => {
   }
 })
 
-/** Comments on a passage of the final text: add, mark read / resolve / reopen, delete (author or admin). */
+/**
+ * Comments on passages of the final text: their own small key per article, so a comment never rewrites the article
+ * (or waits behind a pipeline write to it). Comments saved on the article itself by the first version are still read.
+ */
+const COMMENTS_PREFIX = "writer:article-comments:"
+const commentQueues = new Map<string, Promise<unknown>>()
+async function readArticleComments(id: string): Promise<any[] | null> {
+  const own = await kvGet<{ comments: any[] }>(`${COMMENTS_PREFIX}${id}`)
+  if (own) return own.comments ?? []
+  const article = await kvGet<any>(`${ARTICLE_PREFIX}${id}`) ?? (await loadArticles()).find(item => item.id === id)
+  return article ? article.comments ?? [] : null
+}
 async function changeArticleComments(req: AuthenticatedRequest, res: express.Response, change: (comments: any[], actor: { email: string; role: string }) => any[]) {
   try {
     const actor = { email: req.auth?.email ?? "", role: req.auth?.role ?? "user" }
     const id = String(req.params.id)
-    const article = await serializeByKey(articleMutationQueues, id, async () => {
-      const existing = await kvGet<any>(`${ARTICLE_PREFIX}${id}`) ?? (await loadArticles()).find(item => item.id === id)
-      if (!existing) throw new Error("COMMENT_NOT_FOUND:Bài viết không tồn tại.")
-      const next = { ...existing, comments: change(existing.comments ?? [], actor) }
-      await kvSet(`${ARTICLE_PREFIX}${next.id}`, next)
-      await projectArticle(next)
+    const comments = await serializeByKey(commentQueues, id, async () => {
+      const current = await readArticleComments(id)
+      if (!current) throw new Error("COMMENT_NOT_FOUND:Bài viết không tồn tại.")
+      const next = change(current, actor)
+      await kvSet(`${COMMENTS_PREFIX}${id}`, { comments: next })
       return next
     })
-    res.json({ comments: article.comments })
+    res.json({ comments })
   } catch (err: any) {
     const [code, ...rest] = String(err?.message ?? "").split(":")
-    const status = { COMMENT_INVALID: 400, COMMENT_FORBIDDEN: 403, COMMENT_NOT_FOUND: 404 }[code]
+    const status = ({ COMMENT_INVALID: 400, COMMENT_FORBIDDEN: 403, COMMENT_NOT_FOUND: 404 } as Record<string, number>)[code]
     res.status(status ?? 500).json({ error: status ? rest.join(":") : err.message })
   }
 }
 app.get("/api/articles/:id/comments", async (req, res) => {
-  const article = await kvGet<any>(`${ARTICLE_PREFIX}${req.params.id}`) ?? (await loadArticles()).find(item => item.id === req.params.id)
-  if (!article) return res.status(404).json({ error: "Bài viết không tồn tại." })
-  res.json({ comments: article.comments ?? [] })
+  try {
+    const comments = await readArticleComments(String(req.params.id))
+    if (!comments) return res.status(404).json({ error: "Bài viết không tồn tại." })
+    res.json({ comments })
+  } catch (err: any) { res.status(500).json({ error: err.message }) }
 })
 app.post("/api/articles/:id/comments", (req: AuthenticatedRequest, res) => changeArticleComments(req, res, (list, actor) => addComment(list, req.body, actor)))
 app.patch("/api/articles/:id/comments/:commentId", (req: AuthenticatedRequest, res) => changeArticleComments(req, res, (list, actor) => updateComment(list, String(req.params.commentId), req.body, actor)))
 app.delete("/api/articles/:id/comments/:commentId", (req: AuthenticatedRequest, res) => changeArticleComments(req, res, (list, actor) => removeComment(list, String(req.params.commentId), actor)))
+app.post("/api/articles/:id/comments/:commentId/replies", (req: AuthenticatedRequest, res) => changeArticleComments(req, res, (list, actor) => addReply(list, String(req.params.commentId), req.body, actor)))
+app.delete("/api/articles/:id/comments/:commentId/replies/:replyId", (req: AuthenticatedRequest, res) => changeArticleComments(req, res, (list, actor) => removeReply(list, String(req.params.commentId), String(req.params.replyId), actor)))
 
 app.delete("/api/articles/:id", async (req, res) => {
   try {

@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
  * Stored on the article record, so they travel with it; every change goes through the article's mutation queue.
  * The anchor is the selected text plus a little context before and after; the UI finds it again in the rendered text.
  */
+export interface CommentReply { id: string; body: string; author: string; authorRole: string; createdAt: string }
 export interface ArticleComment {
   id: string
   quote: string
@@ -17,6 +18,7 @@ export interface ArticleComment {
   readBy: string[]
   resolvedBy?: string | null
   resolvedAt?: string | null
+  replies?: CommentReply[]
 }
 export interface CommentActor { email: string; role: string }
 
@@ -51,4 +53,22 @@ export function removeComment(comments: ArticleComment[] | undefined, id: string
   if (!target) throw new Error('COMMENT_NOT_FOUND:Comment không còn tồn tại.');
   if (target.author !== actor.email && actor.role !== 'admin') throw new Error('COMMENT_FORBIDDEN:Chỉ người viết comment hoặc admin được xoá.');
   return (comments ?? []).filter(c => c.id !== id);
+}
+
+/** A reply counts as new for everyone but its author, so the thread shows up as unread again. */
+export function addReply(comments: ArticleComment[] | undefined, id: string, input: any, actor: CommentActor, now = new Date().toISOString()): ArticleComment[] {
+  const body = String(input?.body ?? '').trim().slice(0, 4000);
+  if (!body) throw new Error('COMMENT_INVALID:Nội dung trả lời đang trống.');
+  if (!(comments ?? []).some(c => c.id === id)) throw new Error('COMMENT_NOT_FOUND:Comment không còn tồn tại.');
+  return (comments ?? []).map(c => c.id !== id ? c : {
+    ...c, readBy: [actor.email],
+    replies: [...(c.replies ?? []), { id: crypto.randomUUID(), body, author: actor.email, authorRole: actor.role, createdAt: now }],
+  });
+}
+
+export function removeReply(comments: ArticleComment[] | undefined, id: string, replyId: string, actor: CommentActor): ArticleComment[] {
+  const reply = (comments ?? []).find(c => c.id === id)?.replies?.find(r => r.id === replyId);
+  if (!reply) throw new Error('COMMENT_NOT_FOUND:Trả lời không còn tồn tại.');
+  if (reply.author !== actor.email && actor.role !== 'admin') throw new Error('COMMENT_FORBIDDEN:Chỉ người viết hoặc admin được xoá.');
+  return (comments ?? []).map(c => c.id !== id ? c : { ...c, replies: (c.replies ?? []).filter(r => r.id !== replyId) });
 }

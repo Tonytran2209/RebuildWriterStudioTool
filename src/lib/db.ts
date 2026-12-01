@@ -572,6 +572,12 @@ export async function addArticleComment(id: string, input: { quote: string; pref
 export async function updateArticleComment(id: string, commentId: string, change: { read?: true; resolved?: boolean }): Promise<ArticleComment[]> {
   return (await railwayRequest<{ comments: ArticleComment[] }>(commentsPath(id, commentId), jsonRequest("PATCH", change))).comments ?? []
 }
+export async function addCommentReply(id: string, commentId: string, body: string): Promise<ArticleComment[]> {
+  return (await railwayRequest<{ comments: ArticleComment[] }>(`${commentsPath(id, commentId)}/replies`, jsonRequest("POST", { body }))).comments ?? []
+}
+export async function deleteCommentReply(id: string, commentId: string, replyId: string): Promise<ArticleComment[]> {
+  return (await railwayRequest<{ comments: ArticleComment[] }>(`${commentsPath(id, commentId)}/replies/${encodeURIComponent(replyId)}`, { method: "DELETE" })).comments ?? []
+}
 export async function deleteArticleComment(id: string, commentId: string): Promise<ArticleComment[]> {
   return (await railwayRequest<{ comments: ArticleComment[] }>(commentsPath(id, commentId), { method: "DELETE" })).comments ?? []
 }

@@ -677,6 +677,7 @@ export interface ActionDataSource {
   airtableTable?: string
 }
 
+export interface CommentReply { id: string; body: string; author: string; authorRole: string; createdAt: string }
 export interface ArticleComment {
   id: string
   quote: string
@@ -689,4 +690,5 @@ export interface ArticleComment {
   readBy: string[]
   resolvedBy?: string | null
   resolvedAt?: string | null
+  replies?: CommentReply[]
 }

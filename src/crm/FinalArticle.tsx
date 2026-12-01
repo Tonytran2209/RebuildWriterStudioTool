@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
-import type { Article, ArticleComment } from "../types"
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
+import type { Article, ArticleComment, CommentReply } from "../types"
 import { useI18n } from "../lib/i18n"
 import * as db from "../lib/db"
 import { markdownToHtml, normalizeDraftOutput } from "../lib/draftExport"
 import { draftWithoutImagePlaceholders } from "../lib/qualityPolicy"
-import { I, markUnsaved, person, toast, toastErr, trackHandoff } from "./ui"
+import { htmlToMarkdown } from "../lib/htmlToMarkdown"
+import { Av, I, markUnsaved, person, toast, toastErr, trackHandoff } from "./ui"
 
 const squash = (s: string) => s.replace(/\s+/g, " ")
 
@@ -60,129 +61,266 @@ export function markComments(root: HTMLElement, comments: ArticleComment[]): Set
 }
 
 type Pending = { quote: string; prefix: string; suffix: string; top: number }
+type Me = { email: string; role: string }
+const POLL_MS = 15_000
+const IMAGE_PLACEHOLDER = /^!\[([^\]]*)\]\(image-placeholder:\/\/[^)\s]+\)$/
 
-export default function FinalArticle({ article, title, me, canEdit, onSaveDraft }: {
-  article: Article
-  title: string
-  me: { email: string; role: string }
-  canEdit: boolean
-  onSaveDraft: (draft: string) => Promise<boolean>
-}) {
+function useAgo() {
   const { tr } = useI18n()
-  const ago = (d?: string | null) => d ? new Date(d).toLocaleString() : "—"
-  const draft = article.draft ?? ""
-  const h1 = draft.match(/^#\s+(.+)$/m)?.[1]?.trim() || title
-  const [editing, setEditing] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [comments, setComments] = useState<ArticleComment[]>(article.comments ?? [])
-  const [showResolved, setShowResolved] = useState(false)
-  const [pending, setPending] = useState<Pending | null>(null)
-  const [composing, setComposing] = useState<Pending | null>(null)
-  const [body, setBody] = useState("")
-  const [active, setActive] = useState<string | null>(null)
-  const [missing, setMissing] = useState<Set<string>>(new Set())
-  const wrap = useRef<HTMLDivElement>(null)
+  return (d?: string | null) => {
+    if (!d) return "—"
+    const s = (Date.now() - new Date(d).getTime()) / 1000
+    if (s < 60) return tr("vừa xong", "just now")
+    if (s < 3600) return Math.floor(s / 60) + tr(" phút trước", " min ago")
+    if (s < 86400) return Math.floor(s / 3600) + tr(" giờ trước", "h ago")
+    return new Date(d).toLocaleDateString()
+  }
+}
+
+/** The rendered article with comment highlights. Re-marks only when the text or the set of passages changes. */
+const ArticleView = memo(function ArticleView({ html, anchors, comments, active, onSelect, onMarkClick, onMissing }: {
+  html: string; anchors: string; comments: ArticleComment[]; active: string | null
+  onSelect: (p: Pending | null) => void; onMarkClick: (id: string) => void; onMissing: (ids: Set<string>) => void
+}) {
   const art = useRef<HTMLElement>(null)
-
-  // Comments are shared between roles: load the latest on open and whenever the tab comes back into focus.
-  useEffect(() => {
-    let alive = true
-    const load = () => void db.listArticleComments(article.id).then(list => { if (alive) setComments(list) }).catch(() => {})
-    load()
-    window.addEventListener("focus", load)
-    return () => { alive = false; window.removeEventListener("focus", load) }
-  }, [article.id])
-  useEffect(() => { markUnsaved(`final-${article.id}`, editing !== null && editing !== draft); return () => markUnsaved(`final-${article.id}`, false) }, [editing, draft, article.id])
-
-  const visible = comments.filter(c => showResolved || !c.resolvedAt)
-  const html = markdownToHtml(normalizeDraftOutput(draftWithoutImagePlaceholders(draft)))
   useLayoutEffect(() => {
     const el = art.current
     if (!el) return
     el.innerHTML = html
-    setMissing(markComments(el, visible))
-    el.querySelectorAll<HTMLElement>(`mark[data-cid="${active}"]`).forEach(m => m.classList.add("on"))
-  }, [html, JSON.stringify(visible.map(c => [c.id, c.quote])), active, editing])
-
+    onMissing(markComments(el, comments))
+  }, [html, anchors])
+  useEffect(() => {
+    const el = art.current
+    if (!el) return
+    el.querySelectorAll("mark.cmt-mark.on").forEach(m => m.classList.remove("on"))
+    if (active) el.querySelectorAll(`mark[data-cid="${CSS.escape(active)}"]`).forEach(m => m.classList.add("on"))
+  }, [active, anchors, html])
   const onMouseUp = () => {
-    const sel = window.getSelection(), el = art.current, box = wrap.current
-    if (!sel || sel.isCollapsed || !el || !box || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return setPending(null)
+    const sel = window.getSelection(), el = art.current, box = el?.closest(".final-wrap")
+    if (!sel || sel.isCollapsed || !el || !box || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode)) return onSelect(null)
     const range = sel.getRangeAt(0), quote = squash(sel.toString()).trim()
-    if (!quote) return setPending(null)
+    if (!quote) return onSelect(null)
     const before = document.createRange(); before.setStart(el, 0); before.setEnd(range.startContainer, range.startOffset)
     const after = document.createRange(); after.setStart(range.endContainer, range.endOffset); after.setEnd(el, el.childNodes.length)
-    setPending({ quote, prefix: squash(before.toString()).trim().slice(-60), suffix: squash(after.toString()).trim().slice(0, 60), top: range.getBoundingClientRect().top - box.getBoundingClientRect().top })
+    onSelect({ quote, prefix: squash(before.toString()).trim().slice(-60), suffix: squash(after.toString()).trim().slice(0, 60), top: range.getBoundingClientRect().top - box.getBoundingClientRect().top })
   }
-  const onArticleClick = (e: ReactMouseEvent) => {
+  const onClick = (e: ReactMouseEvent) => {
     const cid = (e.target as HTMLElement).closest<HTMLElement>("mark[data-cid]")?.dataset.cid
-    if (cid) { setActive(cid); document.getElementById(`cmt-${cid}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }) }
+    if (cid) onMarkClick(cid)
   }
-  const focusComment = (id: string) => {
+  return <article ref={art} className="crm-draft" onMouseUp={onMouseUp} onClick={onClick} />
+})
+
+/** Google-Docs-style editing of the rendered article; Save turns the edited HTML back into Markdown. */
+function RichEditor({ draft, articleId, saving, onSave, onCancel }: { draft: string; articleId: string; saving: boolean; onSave: (markdown: string, eventTimeStamp: number) => void; onCancel: () => void }) {
+  const { tr } = useI18n()
+  const ed = useRef<HTMLDivElement>(null)
+  const [dirty, setDirty] = useState(false)
+  useLayoutEffect(() => {
+    const el = ed.current
+    if (!el) return
+    el.innerHTML = markdownToHtml(normalizeDraftOutput(draft))
+    // Image placeholders stay in the Markdown untouched: shown as a locked chip, written back as stored.
+    el.querySelectorAll("p").forEach(p => {
+      const m = (p.textContent ?? "").trim().match(IMAGE_PLACEHOLDER)
+      if (!m) return
+      const chip = document.createElement("div")
+      chip.className = "img-ph"; chip.contentEditable = "false"; chip.dataset.md = m[0]; chip.textContent = `🖼 ${m[1] || tr("Ảnh minh hoạ", "Image")}`
+      p.replaceWith(chip)
+    })
+    document.execCommand("defaultParagraphSeparator", false, "p")
+    el.focus()
+  }, [draft])
+  useEffect(() => { markUnsaved(`final-${articleId}`, dirty); return () => markUnsaved(`final-${articleId}`, false) }, [dirty, articleId])
+  const cmd = (name: string, value?: string) => { ed.current?.focus(); document.execCommand(name, false, value); setDirty(true) }
+  const link = () => {
+    const url = window.prompt(tr("Dán link (https://…)", "Paste a link (https://…)"), "https://")
+    if (url && /^https?:\/\/\S+$/.test(url)) cmd("createLink", url)
+  }
+  const save = (t: number) => { if (ed.current) onSave(htmlToMarkdown(ed.current), t) }
+  const tool = (icon: string, label: string, run: () => void) =>
+    <button key={label} type="button" className="icon-btn" title={label} aria-label={label} onMouseDown={e => e.preventDefault()} onClick={run}><I n={icon} /></button>
+  return <>
+    <div className="final-bar rte-bar" role="toolbar" aria-label={tr("Định dạng", "Formatting")}>
+      <select aria-label={tr("Kiểu đoạn", "Block style")} defaultValue="" onMouseDown={e => e.stopPropagation()} onChange={e => { cmd("formatBlock", e.target.value); e.target.value = "" }}>
+        <option value="" disabled>{tr("Kiểu đoạn", "Style")}</option>
+        <option value="p">{tr("Đoạn văn", "Paragraph")}</option>
+        <option value="h1">H1</option><option value="h2">H2</option><option value="h3">H3</option><option value="h4">H4</option>
+      </select>
+      {tool("bold", tr("Đậm (Ctrl+B)", "Bold (Ctrl+B)"), () => cmd("bold"))}
+      {tool("italic", tr("Nghiêng (Ctrl+I)", "Italic (Ctrl+I)"), () => cmd("italic"))}
+      {tool("link", tr("Chèn link", "Insert link"), link)}
+      {tool("unlink", tr("Bỏ link", "Remove link"), () => cmd("unlink"))}
+      {tool("list", tr("Danh sách chấm", "Bulleted list"), () => cmd("insertUnorderedList"))}
+      {tool("list-numbers", tr("Danh sách số", "Numbered list"), () => cmd("insertOrderedList"))}
+      {tool("clear-formatting", tr("Xoá định dạng", "Clear formatting"), () => cmd("removeFormat"))}
+      {tool("arrow-back-up", tr("Hoàn tác (Ctrl+Z)", "Undo (Ctrl+Z)"), () => cmd("undo"))}
+      {tool("arrow-forward-up", tr("Làm lại", "Redo"), () => cmd("redo"))}
+      <span style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+        <button className="btn" disabled={saving} onClick={() => { if (!dirty || window.confirm(tr("Bỏ các thay đổi chưa lưu?", "Discard unsaved changes?"))) onCancel() }}>{tr("Huỷ", "Cancel")}</button>
+        <button className="btn primary" disabled={saving || !dirty} onClick={e => save(e.timeStamp)}><I n="device-floppy" />{saving ? tr("Đang lưu…", "Saving…") : tr("Lưu", "Save")}</button>
+      </span>
+    </div>
+    <div ref={ed} className="crm-draft rte" contentEditable suppressContentEditableWarning spellCheck
+      onInput={() => setDirty(true)}
+      onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (dirty) save(e.timeStamp) } }} />
+  </>
+}
+
+/** Text box with its own state, so typing never re-renders the article. */
+function Composer({ placeholder, submit, onSend, onCancel, autoFocus }: { placeholder: string; submit: string; onSend: (body: string, eventTimeStamp: number) => Promise<boolean>; onCancel: () => void; autoFocus?: boolean }) {
+  const { tr } = useI18n()
+  const [body, setBody] = useState("")
+  const [busy, setBusy] = useState(false)
+  const send = async (t: number) => { if (!body.trim() || busy) return; setBusy(true); if (await onSend(body, t)) setBody(""); setBusy(false) }
+  return <div className="cmt-compose" onClick={e => e.stopPropagation()}>
+    <textarea autoFocus={autoFocus} value={body} onChange={e => setBody(e.target.value)} placeholder={placeholder} rows={2}
+      onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") void send(e.timeStamp); if (e.key === "Escape") onCancel() }} />
+    <div className="cmt-acts"><button className="btn primary" disabled={!body.trim() || busy} onClick={e => void send(e.timeStamp)}>{submit}</button><button className="btn" onClick={onCancel}>{tr("Huỷ", "Cancel")}</button></div>
+  </div>
+}
+
+const Who = ({ email, role, at }: { email: string; role: string; at: string }) => {
+  const ago = useAgo()
+  return <div className="cmt-head"><Av name={person(email)} round /><b>{person(email)}</b><span className="tag t-gray">{role}</span><span className="muted" style={{ marginLeft: "auto" }} title={new Date(at).toLocaleString()}>{ago(at)}</span></div>
+}
+
+const CommentCard = memo(function CommentCard({ c, articleId, me, active, missing, onFocus, onAct }: {
+  c: ArticleComment; articleId: string; me: Me; active: boolean; missing: boolean; onFocus: (id: string) => void
+  onAct: (t: number, optimistic: (list: ArticleComment[]) => ArticleComment[], job: () => Promise<ArticleComment[]>, done?: string) => Promise<boolean>
+}) {
+  const { tr } = useI18n()
+  const ago = useAgo()
+  const [replying, setReplying] = useState(false)
+  const read = c.readBy?.includes(me.email)
+  const patch = (fn: (x: ArticleComment) => ArticleComment) => (list: ArticleComment[]) => list.map(x => x.id === c.id ? fn(x) : x)
+  const now = () => new Date().toISOString()
+  const canDelete = (author: string) => author === me.email || me.role === "admin"
+  return <div id={`cmt-${c.id}`} className={`cmt${active ? " on" : ""}${c.resolvedAt ? " done" : ""}${!read && !c.resolvedAt ? " unread" : ""}`} onClick={() => onFocus(c.id)}>
+    <Who email={c.author} role={c.authorRole} at={c.createdAt} />
+    <div className="cmt-quote">“{c.quote}”{missing && <div className="cmt-gone">{tr("Đoạn này không còn trong bài (đã sửa)", "Passage no longer in the text (edited)")}</div>}</div>
+    <div className="cmt-body">{c.body}</div>
+    {(c.replies ?? []).map((r: CommentReply) => <div key={r.id} className="cmt-reply">
+      <Who email={r.author} role={r.authorRole} at={r.createdAt} />
+      <div className="cmt-body">{r.body}</div>
+      {canDelete(r.author) && !r.id.startsWith("tmp-") && <button className="link-btn" onClick={e => { e.stopPropagation(); if (window.confirm(tr("Xoá trả lời này?", "Delete this reply?"))) void onAct(e.timeStamp, patch(x => ({ ...x, replies: (x.replies ?? []).filter(y => y.id !== r.id) })), () => db.deleteCommentReply(articleId, c.id, r.id)) }}>{tr("Xoá", "Delete")}</button>}
+    </div>)}
+    {c.resolvedAt && <div className="muted">{tr("Đã giải quyết bởi", "Resolved by")} {person(c.resolvedBy ?? "")} · {ago(c.resolvedAt)}</div>}
+    {replying
+      ? <Composer autoFocus placeholder={tr("Trả lời… (Ctrl+Enter để gửi)", "Reply… (Ctrl+Enter to send)")} submit={tr("Trả lời", "Reply")} onCancel={() => setReplying(false)}
+          onSend={async (body, t) => { const ok = await onAct(t, patch(x => ({ ...x, readBy: [me.email], replies: [...(x.replies ?? []), { id: `tmp-${Date.now()}`, body, author: me.email, authorRole: me.role, createdAt: now() }] })), () => db.addCommentReply(articleId, c.id, body)); if (ok) setReplying(false); return ok }} />
+      : !c.id.startsWith("tmp-") && <div className="cmt-acts" onClick={e => e.stopPropagation()}>
+        <button className="btn" onClick={() => setReplying(true)}><I n="message-reply" />{tr("Trả lời", "Reply")}{c.replies?.length ? ` (${c.replies.length})` : ""}</button>
+        {!read && !c.resolvedAt && <button className="btn" onClick={e => void onAct(e.timeStamp, patch(x => ({ ...x, readBy: [...(x.readBy ?? []), me.email] })), () => db.updateArticleComment(articleId, c.id, { read: true }))}><I n="eye-check" />{tr("Đã đọc", "Read")}</button>}
+        {c.resolvedAt
+          ? <button className="btn" onClick={e => void onAct(e.timeStamp, patch(x => ({ ...x, resolvedAt: null, resolvedBy: null })), () => db.updateArticleComment(articleId, c.id, { resolved: false }))}><I n="arrow-back-up" />{tr("Mở lại", "Reopen")}</button>
+          : <button className="btn" onClick={e => void onAct(e.timeStamp, patch(x => ({ ...x, resolvedAt: now(), resolvedBy: me.email, readBy: [...new Set([...(x.readBy ?? []), me.email])] })), () => db.updateArticleComment(articleId, c.id, { resolved: true }), tr("Đã đánh dấu giải quyết", "Marked resolved"))}><I n="circle-check" />{tr("Giải quyết", "Resolve")}</button>}
+        {canDelete(c.author) && <button className="icon-btn" aria-label={tr("Xoá comment", "Delete comment")} onClick={e => { if (window.confirm(tr("Xoá comment này?", "Delete this comment?"))) void onAct(e.timeStamp, list => list.filter(x => x.id !== c.id), () => db.deleteArticleComment(articleId, c.id)) }}><I n="trash" /></button>}
+      </div>}
+  </div>
+})
+
+export default function FinalArticle({ article, title, me, canEdit, onSaveDraft }: {
+  article: Article
+  title: string
+  me: Me
+  canEdit: boolean
+  onSaveDraft: (draft: string) => Promise<boolean>
+}) {
+  const { tr } = useI18n()
+  const ago = useAgo()
+  const draft = article.draft ?? ""
+  const h1 = draft.match(/^#\s+(.+)$/m)?.[1]?.trim() || title
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [comments, setCommentsState] = useState<ArticleComment[]>(article.comments ?? [])
+  const latest = useRef(comments)
+  const setComments = (list: ArticleComment[]) => { latest.current = list; setCommentsState(list) }
+  const [showResolved, setShowResolved] = useState(false)
+  const [pending, setPending] = useState<Pending | null>(null)
+  const [composing, setComposing] = useState<Pending | null>(null)
+  const [active, setActive] = useState<string | null>(null)
+  const [missing, setMissing] = useState<Set<string>>(new Set())
+
+  // Shared between accounts: poll while the page is visible, refresh on focus, and only re-render when something changed.
+  useEffect(() => {
+    let alive = true, last = ""
+    const load = () => {
+      if (document.visibilityState !== "visible") return
+      void db.listArticleComments(article.id).then(list => {
+        const key = JSON.stringify(list)
+        if (alive && key !== last && !latest.current.some(c => c.id.startsWith("tmp-") || c.replies?.some(r => r.id.startsWith("tmp-")))) { last = key; setComments(list) }
+      }).catch(() => {})
+    }
+    load()
+    const timer = window.setInterval(load, POLL_MS)
+    window.addEventListener("focus", load)
+    return () => { alive = false; window.clearInterval(timer); window.removeEventListener("focus", load) }
+  }, [article.id])
+
+  const html = useMemo(() => markdownToHtml(normalizeDraftOutput(draftWithoutImagePlaceholders(draft))), [draft])
+  const visible = useMemo(() => comments.filter(c => showResolved || !c.resolvedAt), [comments, showResolved])
+  const anchors = useMemo(() => visible.map(c => `${c.id}\u0001${c.quote}\u0001${c.prefix}`).join("\u0002"), [visible])
+
+  // Optimistic: the change shows at once; the server's list replaces it, or the old list comes back on error.
+  const act = async (t: number, optimistic: (list: ArticleComment[]) => ArticleComment[], job: () => Promise<ArticleComment[]>, done?: string) => {
+    const before = latest.current
+    setComments(optimistic(before))
+    try { setComments(await trackHandoff(t, job)); if (done) toast(done); return true }
+    catch (err) { setComments(before); toastErr(err); return false }
+  }
+  const actRef = useRef(act); actRef.current = act
+  const stableAct = useMemo(() => (...args: Parameters<typeof act>) => actRef.current(...args), [])
+  const focusComment = useMemo(() => (id: string) => {
     setActive(id)
-    art.current?.querySelector(`mark[data-cid="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" })
-  }
-  const act = async (eventTimeStamp: number, job: () => Promise<ArticleComment[]>, done?: string) => {
-    try { setComments(await trackHandoff(eventTimeStamp, job)); if (done) toast(done) } catch (err) { toastErr(err) }
-  }
-  const send = async (eventTimeStamp: number) => {
-    if (!composing || !body.trim()) return
-    await act(eventTimeStamp, () => db.addArticleComment(article.id, { quote: composing.quote, prefix: composing.prefix, suffix: composing.suffix, body }), tr("Đã thêm comment", "Comment added"))
-    setComposing(null); setBody(""); window.getSelection()?.removeAllRanges()
-  }
-  const save = async (eventTimeStamp: number) => {
-    if (editing === null) return
+    document.querySelector(`.final-main mark[data-cid="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" })
+  }, [])
+  const onMarkClick = useMemo(() => (id: string) => { setActive(id); document.getElementById(`cmt-${id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, [])
+
+  const save = async (markdown: string, t: number) => {
+    if (markdown.trim() === draft.trim()) { setEditing(false); return }
     setSaving(true)
-    try {
-      if (await trackHandoff(eventTimeStamp, () => onSaveDraft(editing))) { setEditing(null); toast(tr("Đã lưu bài đã sửa", "Edited article saved")) }
-    } finally { setSaving(false) }
+    try { if (await trackHandoff(t, () => onSaveDraft(markdown))) { setEditing(false); toast(tr("Đã lưu bài đã sửa", "Edited article saved")) } }
+    finally { setSaving(false) }
+  }
+  const sendComment = async (body: string, t: number) => {
+    if (!composing) return false
+    const c = composing
+    const ok = await act(t, list => [...list, { id: `tmp-${Date.now()}`, quote: c.quote, prefix: c.prefix, suffix: c.suffix, body, author: me.email, authorRole: me.role, createdAt: new Date().toISOString(), readBy: [me.email] }],
+      () => db.addArticleComment(article.id, { quote: c.quote, prefix: c.prefix, suffix: c.suffix, body }))
+    if (ok) { setComposing(null); window.getSelection()?.removeAllRanges() }
+    return ok
   }
 
   const open = comments.filter(c => !c.resolvedAt).length
   const unread = comments.filter(c => !c.resolvedAt && !c.readBy?.includes(me.email)).length
-  return <div className="final-wrap" ref={wrap}>
+  return <div className="final-wrap">
     <div className="final-main">
       <div className="box" style={{ marginBottom: 12 }}>
         <div className="box-row"><div className="grow"><div className="s">Meta title · {h1.length} chars</div>{h1}</div></div>
       </div>
-      <div className="final-bar">
-        {editing === null
-          ? <>{canEdit && <button className="btn" onClick={() => { setPending(null); setEditing(draft) }}><I n="pencil" />{tr("Sửa bài", "Edit")}</button>}
-            <span className="muted">{tr("Bôi đen một đoạn để comment", "Select a passage to comment")}</span></>
-          : <><button className="btn primary" disabled={saving || editing === draft || !editing.trim()} onClick={e => void save(e.timeStamp)}><I n="device-floppy" />{saving ? tr("Đang lưu…", "Saving…") : tr("Lưu", "Save")}</button>
-            <button className="btn" disabled={saving} onClick={() => setEditing(null)}>{tr("Huỷ", "Cancel")}</button>
-            <span className="muted">Markdown: <code>## H2</code> · <code>**bold**</code> · <code>[link](url)</code></span></>}
-        {article.manualDraftEdit && <span className="muted" style={{ marginLeft: "auto" }}>{tr("Sửa tay bởi", "Edited by")} {person(article.manualDraftEdit.by)} · {ago(article.manualDraftEdit.at)}</span>}
-      </div>
-      {editing !== null
-        ? <textarea className="final-edit" value={editing} onChange={e => setEditing(e.target.value)} aria-label={tr("Nội dung bài (Markdown)", "Article text (Markdown)")} />
-        : <article ref={art} className="crm-draft" onMouseUp={onMouseUp} onClick={onArticleClick} />}
-      {pending && editing === null && <button className="btn primary final-add" style={{ top: pending.top - 36 }} onMouseDown={e => e.preventDefault()} onClick={() => { setComposing(pending); setPending(null); setBody("") }}><I n="message-plus" />Comment</button>}
+      {editing
+        ? <RichEditor draft={draft} articleId={article.id} saving={saving} onSave={(md, t) => void save(md, t)} onCancel={() => setEditing(false)} />
+        : <>
+          <div className="final-bar">
+            {canEdit && <button className="btn" onClick={() => { setPending(null); setEditing(true) }}><I n="pencil" />{tr("Sửa bài", "Edit")}</button>}
+            <span className="muted">{tr("Bôi đen một đoạn để comment", "Select a passage to comment")}</span>
+            {article.manualDraftEdit && <span className="muted" style={{ marginLeft: "auto" }}>{tr("Sửa tay bởi", "Edited by")} {person(article.manualDraftEdit.by)} · {ago(article.manualDraftEdit.at)}</span>}
+          </div>
+          <ArticleView html={html} anchors={anchors} comments={visible} active={active} onSelect={setPending} onMarkClick={onMarkClick} onMissing={setMissing} />
+        </>}
+      {pending && !editing && <button className="btn primary final-add" style={{ top: pending.top - 36 }} onMouseDown={e => e.preventDefault()} onClick={() => { setComposing(pending); setPending(null) }}><I n="message-plus" />Comment</button>}
     </div>
     <aside className="final-side">
       <div className="final-side-head"><b>Comments</b><span className="muted">{open} {tr("mở", "open")}{unread ? ` · ${unread} ${tr("chưa đọc", "unread")}` : ""}</span>
         <label className="muted" style={{ marginLeft: "auto" }}><input type="checkbox" checked={showResolved} onChange={e => setShowResolved(e.target.checked)} /> {tr("Hiện đã giải quyết", "Show resolved")}</label></div>
       {composing && <div className="cmt on">
+        <Who email={me.email} role={me.role} at={new Date().toISOString()} />
         <div className="cmt-quote">“{composing.quote}”</div>
-        <textarea autoFocus value={body} onChange={e => setBody(e.target.value)} placeholder={tr("Viết feedback…", "Write feedback…")} rows={3} />
-        <div className="cmt-acts"><button className="btn primary" disabled={!body.trim()} onClick={e => void send(e.timeStamp)}>{tr("Gửi", "Send")}</button><button className="btn" onClick={() => setComposing(null)}>{tr("Huỷ", "Cancel")}</button></div>
+        <Composer autoFocus placeholder={tr("Viết feedback… (Ctrl+Enter để gửi)", "Write feedback… (Ctrl+Enter to send)")} submit={tr("Gửi", "Send")} onSend={sendComment} onCancel={() => setComposing(null)} />
       </div>}
       {!visible.length && !composing && <div className="muted" style={{ padding: 8 }}>{tr("Chưa có comment.", "No comments yet.")}</div>}
-      {visible.map(c => {
-        const read = c.readBy?.includes(me.email)
-        return <div key={c.id} id={`cmt-${c.id}`} className={`cmt${active === c.id ? " on" : ""}${c.resolvedAt ? " done" : ""}`} onClick={() => focusComment(c.id)}>
-          <div className="cmt-head"><b>{person(c.author)}</b><span className="tag t-gray">{c.authorRole}</span>{!read && !c.resolvedAt && <span className="tag t-blue">{tr("mới", "new")}</span>}<span className="muted" style={{ marginLeft: "auto" }}>{ago(c.createdAt)}</span></div>
-          <div className="cmt-quote">“{c.quote}”{missing.has(c.id) && <div className="cmt-gone">{tr("Đoạn này không còn trong bài (đã sửa)", "Passage no longer in the text (edited)")}</div>}</div>
-          <div className="cmt-body">{c.body}</div>
-          {c.resolvedAt && <div className="muted">{tr("Đã giải quyết bởi", "Resolved by")} {person(c.resolvedBy ?? "")} · {ago(c.resolvedAt)}</div>}
-          <div className="cmt-acts" onClick={e => e.stopPropagation()}>
-            {!read && !c.resolvedAt && <button className="btn" onClick={e => void act(e.timeStamp, () => db.updateArticleComment(article.id, c.id, { read: true }))}><I n="eye-check" />{tr("Đã đọc", "Mark read")}</button>}
-            {c.resolvedAt
-              ? <button className="btn" onClick={e => void act(e.timeStamp, () => db.updateArticleComment(article.id, c.id, { resolved: false }))}><I n="arrow-back-up" />{tr("Mở lại", "Reopen")}</button>
-              : <button className="btn" onClick={e => void act(e.timeStamp, () => db.updateArticleComment(article.id, c.id, { resolved: true }), tr("Đã đánh dấu giải quyết", "Marked resolved"))}><I n="circle-check" />{tr("Giải quyết", "Resolve")}</button>}
-            {(c.author === me.email || me.role === "admin") && <button className="icon-btn" aria-label={tr("Xoá comment", "Delete comment")} onClick={e => { if (window.confirm(tr("Xoá comment này?", "Delete this comment?"))) void act(e.timeStamp, () => db.deleteArticleComment(article.id, c.id)) }}><I n="trash" /></button>}
-          </div>
-        </div>
-      })}
+      {visible.map(c => <CommentCard key={c.id} c={c} articleId={article.id} me={me} active={active === c.id} missing={missing.has(c.id)} onFocus={focusComment} onAct={stableAct} />)}
     </aside>
   </div>
 }
