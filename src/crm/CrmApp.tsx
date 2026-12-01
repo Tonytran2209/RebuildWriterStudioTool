@@ -23,7 +23,7 @@ import WorkflowRules from "./WorkflowRules"
 import ContentPlanRules from "./ContentPlanRules"
 import { isLegacyActionPlan } from "../lib/legacyCompatibility"
 import { GATES, STORAGE_GROUPS, knowledgeKindOf, batchesOf, planStats, plansOf, storageDocs, toCrmArticle, toggleShip, type CrmArticle, type CrmBatch, type CrmPlan, type HumanStatus, type StorageDoc } from "./model"
-import { Av, I, confirmDiscard, enc, errText, go, markUnsaved, person, toast, toastErr, trackHandoff } from "./ui"
+import { Av, I, confirmDiscard, enc, errText, go, markUnsaved, person, toast, toastErr, trackHandoff, useStoredFlag } from "./ui"
 import "./crm.css"
 
 /* ─── helpers (same as the demo) ───────────────────────────────────────── */
@@ -570,11 +570,18 @@ function KanbanView({ ctx, rows }: { ctx: Ctx; rows: CrmArticle[] }) {
 
 const Frow = ({ icon, label, children }: { icon: string; label: ReactNode; children?: ReactNode }) =>
   <div className="frow"><div className="flabel"><I n={icon} />{label}</div><div className="fval">{children || <span className="empty">Empty</span>}</div></div>
+
 function ShowShell({ crumbs, actions, left, tabs, tab, setTab, children }: { crumbs: ReactNode; actions?: ReactNode; left: ReactNode; tabs: Array<[string, string, string, (number | string)?]>; tab: string; setTab: (t: string) => void; children: ReactNode }) {
+  const { tr } = useI18n()
+  // Kept per browser (a viewing preference, not shared state).
+  const [leftHidden, setLeftHidden] = useStoredFlag("writer:record-info-hidden")
+  const label = leftHidden ? tr("Hiện thông tin bài", "Show details") : tr("Ẩn thông tin bài", "Hide details")
   return <>
     <Header title={crumbs} actions={actions} />
-    <div className="card"><div className="show"><aside className="show-left">{left}</aside><section className="show-right">
-      <div className="tabs" role="tablist">{tabs.map(([k, i, l, n]) => <button key={k} role="tab" aria-selected={tab === k} className={`tab${tab === k ? " on" : ""}`} onClick={() => { if (k !== tab && confirmDiscard()) setTab(k) }}><I n={i} />{l}{n ? <span className="n">{n}</span> : null}</button>)}</div>
+    <div className="card"><div className={`show${leftHidden ? " left-hidden" : ""}`}>{!leftHidden && <aside className="show-left">{left}</aside>}<section className="show-right">
+      <div className="tabs" role="tablist">
+        <button className="icon-btn tabs-side" aria-label={label} title={label} aria-pressed={!leftHidden} onClick={() => setLeftHidden(!leftHidden)}><I n={leftHidden ? "layout-sidebar-left-expand" : "layout-sidebar-left-collapse"} /></button>
+        {tabs.map(([k, i, l, n]) => <button key={k} role="tab" aria-selected={tab === k} className={`tab${tab === k ? " on" : ""}`} onClick={() => { if (k !== tab && confirmDiscard()) setTab(k) }}><I n={i} />{l}{n ? <span className="n">{n}</span> : null}</button>)}</div>
       <div className="tab-body" key={tab}>{children}</div>
     </section></div></div>
   </>

@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react"
+import { useState, type CSSProperties } from "react"
 import { measureUiAfterPaint, sendOutlinePerformanceSample, uiInteractionStart } from "../lib/performanceTelemetry"
 
 // Shared bits of the demo markup (pipeline-crm.html helpers).
@@ -38,4 +38,10 @@ export async function trackHandoff<T>(eventTimeStamp: number, job: () => Promise
   const result = await job()
   measureUiAfterPaint(start, ms => sendOutlinePerformanceSample("responseTime", ms))
   return result
+}
+
+/** A yes/no viewing preference kept in this browser (localStorage); falls back to off when storage is blocked. */
+export function useStoredFlag(key: string): [boolean, (v: boolean) => void] {
+  const [value, setValue] = useState(() => { try { return localStorage.getItem(key) === "1" } catch { return false } })
+  return [value, (v: boolean) => { setValue(v); try { localStorage.setItem(key, v ? "1" : "0") } catch { /* private window */ } }]
 }

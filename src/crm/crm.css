@@ -521,3 +521,15 @@
 .crm .rv-match .grow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .crm .rv-list .link-btn{margin-top:4px}
 .crm .rv-list .link-btn:hover{color:var(--accent)}
+/* Record info panel switch (left of the tabs) and Final Article reading bar / table of contents */
+.crm .tabs .tabs-side{align-self:center;margin-right:4px;flex-shrink:0}
+.crm .final-viewbar .btn .tag{margin-left:2px;padding:0 5px;height:16px;line-height:16px}
+.crm .final-toc{margin-bottom:16px}
+.crm .final-toc summary{display:flex;align-items:center;gap:8px;padding:10px 12px;cursor:pointer;font-weight:500;list-style:none}
+.crm .final-toc summary::-webkit-details-marker{display:none}
+.crm .final-toc ol{list-style:disc;margin:0;padding:4px 12px 12px 34px;display:flex;flex-direction:column;gap:4px;line-height:1.5}
+.crm .final-toc li.sub{margin-left:16px;list-style-type:circle;color:var(--f3)}
+.crm .final-toc a{color:var(--f2);text-decoration:none}
+.crm .final-toc a:hover{color:var(--accent);text-decoration:underline}
+.crm .crm-draft :is(h2,h3){scroll-margin-top:56px}
+@media (max-width:640px){.crm .final-hint{display:none}}

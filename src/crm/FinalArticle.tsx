@@ -5,7 +5,7 @@ import * as db from "../lib/db"
 import { markdownToHtml, normalizeDraftOutput } from "../lib/draftExport"
 import { draftWithoutImagePlaceholders } from "../lib/qualityPolicy"
 import { htmlToMarkdown } from "../lib/htmlToMarkdown"
-import { Av, I, markUnsaved, person, toast, toastErr, trackHandoff } from "./ui"
+import { Av, I, markUnsaved, person, toast, toastErr, trackHandoff, useStoredFlag } from "./ui"
 
 const squash = (s: string) => s.replace(/\s+/g, " ")
 
@@ -60,6 +60,23 @@ export function markComments(root: HTMLElement, comments: ArticleComment[]): Set
   return missing
 }
 
+/** H2/H3 of the rendered article, in order (same Markdown the article view renders). */
+export function tocOf(markdown: string): Array<{ level: 2 | 3; text: string }> {
+  return markdown.split("\n").flatMap(line => {
+    const m = line.trim().match(/^(#{2,3})\s+(.+)$/)
+    return m ? [{ level: m[1].length as 2 | 3, text: m[2].replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[*_`]/g, "").trim() }] : []
+  })
+}
+
+function Toc({ items }: { items: Array<{ level: 2 | 3; text: string }> }) {
+  const { tr } = useI18n()
+  if (items.length < 2) return null
+  return <details className="box final-toc" open>
+    <summary><I n="list" />{tr("Mục lục", "Table of contents")}<span className="tag t-gray">{items.filter(i => i.level === 2).length} H2</span></summary>
+    <ol>{items.map((item, i) => <li key={i} className={item.level === 3 ? "sub" : ""}><a href={`#toc-${i}`} onClick={e => { e.preventDefault(); document.getElementById(`toc-${i}`)?.scrollIntoView({ behavior: "smooth", block: "start" }) }}>{item.text}</a></li>)}</ol>
+  </details>
+}
+
 type Pending = { quote: string; prefix: string; suffix: string; top: number }
 type Me = { email: string; role: string }
 const POLL_MS = 15_000
@@ -87,6 +104,8 @@ const ArticleView = memo(function ArticleView({ html, anchors, comments, active,
     const el = art.current
     if (!el) return
     el.innerHTML = html
+    // Table of contents targets: H2/H3 in document order, matching tocOf().
+    el.querySelectorAll("h2, h3").forEach((h, i) => { h.id = `toc-${i}` })
     onMissing(markComments(el, comments))
   }, [html, anchors])
   useEffect(() => {
@@ -244,6 +263,8 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
   const [composing, setComposing] = useState<Pending | null>(null)
   const [active, setActive] = useState<string | null>(null)
   const [missing, setMissing] = useState<Set<string>>(new Set())
+  // Kept per browser: a viewing preference, not shared state.
+  const [sideHidden, setSideHidden] = useStoredFlag("writer:final-comments-hidden")
 
   // Shared between accounts: poll while the page is visible, refresh on focus, and only re-render when something changed.
   useEffect(() => {
@@ -279,7 +300,7 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
     setActive(id)
     document.querySelector(`.final-main mark[data-cid="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" })
   }, [])
-  const onMarkClick = useMemo(() => (id: string) => { setActive(id); document.getElementById(`cmt-${id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, [])
+  const onMarkClick = useMemo(() => (id: string) => { setActive(id); setSideHidden(false); document.getElementById(`cmt-${id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }) }, [])
 
   const save = async (markdown: string, t: number) => {
     if (markdown.trim() === draft.trim()) { setEditing(false); return }
@@ -302,21 +323,32 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
   const meta = <div className="box" style={{ marginBottom: 12 }}>
     <div className="box-row"><div className="grow"><div className="s">Meta title · {h1.length} chars</div>{h1}</div></div>
   </div>
-  return <div className="final-wrap">
+  const toc = useMemo(() => tocOf(normalizeDraftOutput(draftWithoutImagePlaceholders(draft))), [draft])
+  const sideLabel = sideHidden ? tr("Hiện comment", "Show comments") : tr("Ẩn comment", "Hide comments")
+  const sideToggle = <button className="btn" aria-pressed={!sideHidden} title={sideLabel} aria-label={sideLabel} onClick={() => setSideHidden(!sideHidden)}>
+    <I n={sideHidden ? "layout-sidebar-right-expand" : "layout-sidebar-right-collapse"} />Comments{open ? <span className={`tag t-${unread ? "blue" : "gray"}`}>{open}</span> : null}</button>
+  return <div className={`final-wrap${sideHidden ? " no-side" : ""}`}>
     {editing
       // The toolbar spans the whole tab and sticks right under the tab bar while the article scrolls.
       ? <RichEditor draft={draft} articleId={article.id} header={meta} saving={saving} onSave={(md, t) => void save(md, t)} onCancel={() => setEditing(false)} />
-      : <div className="final-main">
-        {meta}
-        <div className="final-bar">
+      : <>
+        {/* Same sticky bar as the editor toolbar: Edit and the comments switch stay reachable while reading. */}
+        <div className="rte-bar final-viewbar">
           {canEdit && <button className="btn" onClick={() => { setPending(null); setEditing(true) }}><I n="pencil" />{tr("Sửa bài", "Edit")}</button>}
-          <span className="muted">{tr("Bôi đen một đoạn để comment", "Select a passage to comment")}</span>
-          {article.manualDraftEdit && <span className="muted" style={{ marginLeft: "auto" }}>{tr("Sửa tay bởi", "Edited by")} {person(article.manualDraftEdit.by)} · {ago(article.manualDraftEdit.at)}</span>}
+          <span className="muted final-hint">{tr("Bôi đen một đoạn để comment", "Select a passage to comment")}</span>
+          <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+            {article.manualDraftEdit && <span className="muted">{tr("Sửa tay bởi", "Edited by")} {person(article.manualDraftEdit.by)} · {ago(article.manualDraftEdit.at)}</span>}
+            {sideToggle}
+          </span>
         </div>
-        <ArticleView html={html} anchors={anchors} comments={passages} active={active} onSelect={setPending} onMarkClick={onMarkClick} onMissing={setMissing} />
-        {pending && <button className="btn primary final-add" style={{ top: pending.top - 36 }} onMouseDown={e => e.preventDefault()} onClick={() => { setComposing(pending); setPending(null) }}><I n="message-plus" />Comment</button>}
-      </div>}
-    <aside className="final-side">
+        <div className="final-main">
+          {meta}
+          <Toc items={toc} />
+          <ArticleView html={html} anchors={anchors} comments={passages} active={active} onSelect={setPending} onMarkClick={onMarkClick} onMissing={setMissing} />
+          {pending && <button className="btn primary final-add" style={{ top: pending.top - 36 }} onMouseDown={e => e.preventDefault()} onClick={() => { setComposing(pending); setPending(null); setSideHidden(false) }}><I n="message-plus" />Comment</button>}
+        </div>
+      </>}
+    {!sideHidden &&     <aside className="final-side">
       <div className="final-side-head"><b>Comments</b><span className="muted">{open} {tr("mở", "open")}{unread ? ` · ${unread} ${tr("chưa đọc", "unread")}` : ""}</span>
         <label className="muted" style={{ marginLeft: "auto" }}><input type="checkbox" checked={showResolved} onChange={e => setShowResolved(e.target.checked)} /> {tr("Hiện đã giải quyết", "Show resolved")}</label></div>
       {review && <div className="final-review">
@@ -331,6 +363,6 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
       </div>}
       {!visible.length && !composing && <div className="muted" style={{ padding: 8 }}>{tr("Chưa có comment.", "No comments yet.")}</div>}
       {[...visible].sort((x, y) => Number(y.kind === "revision") - Number(x.kind === "revision")).map(c => <CommentCard key={c.id} c={c} articleId={article.id} me={me} active={active === c.id} missing={missing.has(c.id)} onFocus={focusComment} onAct={stableAct} />)}
-    </aside>
+    </aside>}
   </div>
 }
