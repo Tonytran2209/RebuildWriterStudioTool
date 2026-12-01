@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { AppConfig, Article, DocumentFile, PipelineSettings } from "../types"
 import type { RerunGate } from "../lib/pipeline"
 import { useI18n } from "../lib/i18n"
@@ -23,28 +23,52 @@ type Props = {
   onMigrateLegacy: (article: Article) => void
 }
 
+/** Long AI text made scannable: quoted passages stand out instead of hiding inside the sentence. */
+function Quoted({ text }: { text: string }) {
+  // A quote opens after a space, "(" or ":" and may hold apostrophes inside words ("F.Learning's").
+  const parts = text.split(/(?<=^|[\s(:])'((?:[^']|'(?=[a-z]))+?)'(?=[\s).,;:]|$)/g)
+  return <>{parts.map((part, i) => i % 2 ? <q key={i} className="rv-quote">{part}</q> : part)}</>
+}
+
+/** One labelled group of Spec items, collapsed to its count so the panel reads as a list of headings. */
+function SpecGroup({ label, count, open, children }: { label: string; count: number; open?: boolean; children: ReactNode }) {
+  return <details className="spec-group" open={open}>
+    <summary><I n="chevron-right" />{label}<span className="tag t-gray">{count}</span></summary>
+    <div className="spec-body">{children}</div>
+  </details>
+}
+
 /** G1 research shown under the Gate: overlap warning, competitor analysis and the Spec's information-gain fields. */
-function ResearchBox({ article }: { article: Article }) {
+export function ResearchBox({ article }: { article: Article }) {
   const { tr } = useI18n()
+  const [allMatches, setAllMatches] = useState(false)
   const spec = article.articleSpec
   const matches = article.cannibalisation?.matches ?? []
   const analysis = article.competitorAnalysis
-  const gain: Array<[string, string[] | undefined]> = [
+  const lists: Array<[string, string[] | undefined, boolean?]> = [
     [tr("Câu hỏi người đọc", "Reader questions"), spec?.questions],
     [tr("Khoảng trống của đối thủ", "Competitor gaps"), spec?.contentGaps],
-    [tr("Điểm khác biệt của thương hiệu", "Brand information gain"), spec?.informationGain],
+    [tr("Điểm khác biệt của thương hiệu", "Brand information gain"), spec?.informationGain, true],
     [tr("Câu đáng được trích dẫn", "Citation targets"), spec?.citationTargets],
-    ["Entities", spec?.entityMap?.length ? spec.entityMap.map(e => `${e.name}${e.attributes.length ? ` (${e.attributes.join("; ")})` : ""}${e.related.length ? ` → ${e.related.join(", ")}` : ""}`) : spec?.entities],
-    [tr("Tài sản thương hiệu nên xuất hiện", "Brand assets to show"), spec?.brandAssets?.map(b => b.use ? `${b.asset}: ${b.use}` : b.asset)],
-    [tr("Nguồn & thực thể của câu trích dẫn", "Citation sources"), spec?.citations?.map(c => `“${c.statement}”${c.source ? ` · ${c.source}` : ""}${c.entity ? ` · ${c.entity}` : ""}`)],
   ]
-  const shown = gain.filter(([, items]) => items?.length)
-  if (!matches.length && !analysis && !shown.length && !spec?.pageType) return null
+  const entities = spec?.entityMap?.length ? spec.entityMap : (spec?.entities ?? []).map(name => ({ name, attributes: [] as string[], related: [] as string[] }))
+  const assets = spec?.brandAssets ?? []
+  const citations = spec?.citations ?? []
+  const hasSpec = Boolean(spec?.pageType || lists.some(([, items]) => items?.length) || entities.length || assets.length || citations.length)
+  if (!matches.length && !analysis && !hasSpec) return null
+  const shownMatches = allMatches ? matches : matches.slice(0, 3)
   return <div className="box" style={{ margin: "8px 0" }}>
-    {matches.length > 0 && <div className="box-row" style={{ alignItems: "flex-start" }}>
-      <I n="alert-triangle" /><div className="grow">{tr("Có thể trùng keyword với nội dung đã có", "May overlap existing content")}
-        {matches.map(m => <div key={`${m.kind}-${m.id}`} className="s">{m.kind === "page" ? "Website" : tr("Bài", "Article")}: {m.url ? <a href={m.url} target="_blank" rel="noreferrer">{m.title}</a> : m.title} · “{m.keyword}” · {Math.round(m.score * 100)}%</div>)}
-      </div><span className="tag t-orange">{tr("Cảnh báo", "Warning")}</span>
+    {matches.length > 0 && <div className="box-row rv-block">
+      <div className="rv-head"><I n="alert-triangle" /><span className="grow">{tr("Có thể trùng keyword với nội dung đã có", "May overlap existing content")}<span className="s"> · {matches.length} {tr("trang/bài", "pages/articles")}</span></span><span className="tag t-orange">{tr("Cảnh báo", "Warning")}</span></div>
+      <div className="rv-list">
+        {shownMatches.map(m => <div key={`${m.kind}-${m.id}`} className="rv-match">
+          <span className="tag t-gray">{m.kind === "page" ? "Website" : tr("Bài", "Article")}</span>
+          <span className="grow ell">{m.url ? <a href={m.url} target="_blank" rel="noreferrer">{m.title}</a> : m.title}</span>
+          <span className="rchip plain" title="Keyword">{m.keyword}</span>
+          <span className={`tag t-${m.score >= 0.9 ? "red" : "orange"}`}>{Math.round(m.score * 100)}%</span>
+        </div>)}
+        {matches.length > 3 && <button className="link-btn" onClick={() => setAllMatches(v => !v)}>{allMatches ? tr("Thu gọn", "Show less") : tr(`Xem thêm ${matches.length - 3}`, `Show ${matches.length - 3} more`)}</button>}
+      </div>
     </div>}
     {analysis && <div className="box-row" style={{ alignItems: "flex-start" }}>
       <I n="users" /><div className="grow">{tr("Phân tích đối thủ", "Competitor analysis")}
@@ -56,10 +80,23 @@ function ResearchBox({ article }: { article: Article }) {
         </details>}
       </div><span className={`tag t-${analysis.status === "done" ? "green" : "red"}`}>{analysis.status === "done" ? tr("Xong", "Done") : tr("Lỗi", "Failed")}</span>
     </div>}
-    {(spec?.pageType || shown.length > 0) && <div className="box-row" style={{ alignItems: "flex-start" }}>
-      <I n="bulb" /><div className="grow">{tr("Information gain trong Article Spec", "Information gain in the Article Spec")}{spec?.pageType && <span className="s"> · {tr("Page type", "Page type")}: {spec.pageType}</span>}
-        {spec?.pageTypeReason && <div className="s"><b>{tr("Lý do chọn page type", "Why this page type")}:</b> {spec.pageTypeReason}</div>}
-        {shown.map(([label, items]) => <div key={label} className="s"><b>{label}:</b> {items!.join(" · ")}</div>)}
+    {hasSpec && <div className="box-row rv-block">
+      <div className="rv-head"><I n="bulb" /><span className="grow">{tr("Information gain trong Article Spec", "Information gain in the Article Spec")}</span>{spec?.pageType && <span className="tag t-blue">{spec.pageType}</span>}</div>
+      {spec?.pageTypeReason && <div className="rv-note"><b>{tr("Lý do chọn page type", "Why this page type")}</b>{spec.pageTypeReason}</div>}
+      <div className="rv-list">
+        {lists.filter(([, items]) => items?.length).map(([label, items, open]) => <SpecGroup key={label} label={label} count={items!.length} open={open}>
+          <ul>{items!.map((item, i) => <li key={i}>{item}</li>)}</ul>
+        </SpecGroup>)}
+        {entities.length > 0 && <SpecGroup label="Entities" count={entities.length}>
+          <ul>{entities.map(e => <li key={e.name}><b>{e.name}</b>{e.attributes.length > 0 && <span className="s"> · {e.attributes.join("; ")}</span>}
+            {e.related.length > 0 && <div className="spec-chips">{e.related.map(r => <span key={r} className="rchip">{r}</span>)}</div>}</li>)}</ul>
+        </SpecGroup>}
+        {assets.length > 0 && <SpecGroup label={tr("Tài sản thương hiệu nên xuất hiện", "Brand assets to show")} count={assets.length}>
+          <ul>{assets.map((b, i) => <li key={i}><b>{b.asset}</b>{b.use && <div className="s">{b.use}</div>}</li>)}</ul>
+        </SpecGroup>}
+        {citations.length > 0 && <SpecGroup label={tr("Nguồn & thực thể của câu trích dẫn", "Citation sources")} count={citations.length}>
+          <ul>{citations.map((c, i) => <li key={i}><q className="rv-quote">{c.statement}</q>{(c.source || c.entity) && <div className="spec-chips">{c.source && <span className="rchip"><I n="file-description" />{c.source}</span>}{c.entity && <span className="rchip">{c.entity}</span>}</div>}</li>)}</ul>
+        </SpecGroup>}
       </div>
     </div>}
   </div>
@@ -91,8 +128,23 @@ function SeoBriefBox({ article }: { article: Article }) {
   </>
 }
 
+/** "WARN — R-E2: text … PASS — text" from the reviewer: one finding per status marker, with its rule or section label. */
+export function splitFindings(reason: string): Array<{ status: "pass" | "warning" | "fail" | "note"; ref?: string; text: string }> {
+  const parts = reason.split(/(?:^|\s)(PASS|WARN(?:ING)?|FAIL)\s*[—–-]\s+/)
+  const out: Array<{ status: "pass" | "warning" | "fail" | "note"; ref?: string; text: string }> = []
+  if (parts[0].trim()) out.push({ status: "note", text: parts[0].trim() })
+  for (let i = 1; i < parts.length; i += 2) {
+    const status = parts[i] === "PASS" ? "pass" : parts[i] === "FAIL" ? "fail" : "warning"
+    const body = (parts[i + 1] ?? "").trim()
+    // A short lead label before the first colon ("R-GEO1/R-E2", "Section 0.4") becomes a chip.
+    const m = body.match(/^([^:]{2,40}?):\s+([\s\S]*)$/)
+    out.push(m && !/\.\s/.test(m[1]) ? { status, ref: m[1].trim(), text: m[2] } : { status, text: body })
+  }
+  return out
+}
+
 /** G1/G2 AI self-review result (Settings › Workflow rules): shown under the Gate, never blocks it. */
-function GateReviewBox({ article, step }: { article: Article; step: 2 | 3 }) {
+export function GateReviewBox({ article, step }: { article: Article; step: 2 | 3 }) {
   const { tr } = useI18n()
   const state = gateReviewState(article, step)
   if (!state) return null
@@ -100,17 +152,35 @@ function GateReviewBox({ article, step }: { article: Article; step: 2 | 3 }) {
   const color = review.status === "pass" ? "green" : review.status === "warning" ? "orange" : "red"
   const label = review.status === "error" ? tr("Tự duyệt lỗi", "Self-review failed") : review.status === "pass" ? tr("Đạt Standards", "Meets Standards") : review.status === "warning" ? tr("Có cảnh báo", "Warnings") : tr("Còn lỗi", "Issues left")
   const issues = review.checks.filter(check => check.status !== "pass")
+  const passed = review.checks.length - issues.length
+  // Outline ids ("batch-section-17") read as the section's heading.
+  const headingOf = (id: string) => article.outline?.find(sec => sec.id === id)?.heading
+  const named = (text: string) => text.replace(/batch-section-\d+/g, id => headingOf(id) ? `“${headingOf(id)}”` : id)
+  const statusTag = { fail: ["red", "FAIL"], warning: ["orange", "WARN"], pass: ["green", "PASS"], note: ["gray", tr("Ghi chú", "Note")] } as const
   return <div className="box" style={{ margin: "8px 0" }}>
     <div className="box-row" style={{ flexWrap: "wrap" }}>
       <I n="list-check" /><span className="grow">{tr("AI tự duyệt theo Standards", "AI self-review against Standards")}<span className="s"> · {review.standards.join(", ")}{review.rounds ? ` · ${tr(`đã sửa ${review.rounds} lượt`, `${review.rounds} fix round(s)`)}` : ""}</span></span>
+      <span className="s">{issues.length} {tr("cần xem", "to check")} · {passed} {tr("đạt", "passed")}</span>
       {stale && <span className="tag t-gray" title={tr("Nội dung đã đổi sau lần duyệt này.", "The output changed after this review.")}>{tr("Đã cũ", "Stale")}</span>}
       <span className={`tag t-${color}`}>{label}</span>
     </div>
     {review.error && <div className="box-row"><span className="s" style={{ color: "var(--danger)" }}>{review.error}</span></div>}
-    {issues.map((check, i) => <div key={i} className="box-row" style={{ alignItems: "flex-start" }}>
-      <span className={`tag t-${check.status === "fail" ? "red" : "orange"}`}>{check.status === "fail" ? "FAIL" : "WARN"}</span>
-      <div className="grow">{check.item}<div className="s">{check.reason}{check.location ? ` · ${check.location}` : ""}</div></div>
-    </div>)}
+    {issues.map((check, i) => {
+      const findings = splitFindings(check.reason)
+      const open = findings.filter(f => f.status !== "pass"), ok = findings.filter(f => f.status === "pass")
+      const locations = (check.location ?? "").split(/,\s*/).filter(Boolean)
+      return <div key={i} className="box-row rv-block">
+        <div className="rv-head"><span className={`tag t-${check.status === "fail" ? "red" : "orange"}`}>{check.status === "fail" ? "FAIL" : "WARN"}</span><b className="grow">{check.item}</b></div>
+        <ul className="rv-findings">{open.map((f, j) => <li key={j}>
+          <span className={`tag t-${statusTag[f.status][0]}`}>{statusTag[f.status][1]}</span>
+          <span className="grow">{f.ref && <span className="rchip plain rv-ref">{f.ref}</span>}<Quoted text={named(f.text)} /></span>
+        </li>)}</ul>
+        {ok.length > 0 && <details className="rv-pass"><summary>{ok.length} {tr("ý đạt", "passing points")}</summary>
+          <ul className="rv-findings">{ok.map((f, j) => <li key={j}><span className="tag t-green">PASS</span><span className="grow">{f.ref && <span className="rchip plain rv-ref">{f.ref}</span>}<Quoted text={named(f.text)} /></span></li>)}</ul>
+        </details>}
+        {locations.length > 0 && <div className="spec-chips"><span className="s">{tr("Vị trí", "Where")}:</span>{locations.map(loc => <span key={loc} className="rchip" title={loc}><I n="list-tree" />{headingOf(loc) ?? loc}</span>)}</div>}
+      </div>
+    })}
   </div>
 }
 

@@ -495,3 +495,29 @@
 .crm .link-btn:hover{color:var(--danger)}
 .crm .cmt-head .av{width:20px;height:20px;font-size:11px}
 .crm .final-review{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;padding:6px 0;border-bottom:1px solid var(--b2)}
+/* Manual mode: AI self-review and G1 research, one finding per line (demo box / list-row patterns) */
+.crm .box-row.rv-block{flex-direction:column;align-items:stretch;gap:8px;height:auto;padding:10px 12px}
+.crm .rv-head{display:flex;align-items:center;gap:8px;min-width:0}
+.crm .rv-findings{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.crm .rv-findings li{display:flex;align-items:flex-start;gap:8px;line-height:1.55;color:var(--f2)}
+.crm .rv-findings li > .tag{flex-shrink:0;margin-top:1px}
+.crm .rv-ref{margin-right:6px;font-weight:600;color:var(--f1)}
+.crm .rv-quote{quotes:none;background:var(--bg3);border-radius:3px;padding:0 4px;color:var(--f1);font-style:italic}
+.crm .rv-pass summary,.crm .spec-group summary{cursor:pointer;color:var(--f3);font-size:12px;list-style:none;display:flex;align-items:center;gap:6px}
+.crm .rv-pass summary::-webkit-details-marker,.crm .spec-group summary::-webkit-details-marker{display:none}
+.crm .rv-pass[open] summary{margin-bottom:6px}
+.crm .rv-list{display:flex;flex-direction:column;gap:2px}
+.crm .rv-match{display:flex;align-items:center;gap:8px;min-width:0;padding:4px 0;border-top:1px solid var(--b1, var(--b2))}
+.crm .rv-match:first-child{border-top:0}
+.crm .rv-match .rchip{flex-shrink:0;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--f3)}
+.crm .rv-note{background:var(--bg3);border-radius:6px;padding:8px 12px;line-height:1.55;color:var(--f2)}
+.crm .rv-note b{display:block;font-weight:600;color:var(--f1);margin-bottom:2px}
+.crm .spec-group{border-top:1px solid var(--b2);padding:6px 0}
+.crm .spec-group summary{color:var(--f1);font-size:13px;font-weight:500}
+.crm .spec-group summary .ti{transition:transform .15s;color:var(--f3)}
+.crm .spec-group[open] summary .ti{transform:rotate(90deg)}
+.crm .spec-body ul{margin:6px 0 2px;padding-left:22px;display:flex;flex-direction:column;gap:4px;line-height:1.55;color:var(--f2)}
+.crm .spec-chips{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:4px}
+.crm .rv-match .grow{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crm .rv-list .link-btn{margin-top:4px}
+.crm .rv-list .link-btn:hover{color:var(--accent)}
