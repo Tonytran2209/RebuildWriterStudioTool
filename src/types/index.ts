@@ -534,6 +534,7 @@ export interface Article {
   batchStatus?: "queued" | "running" | "paused" | "completed" | "failed" | "awaiting_approval"
   batchError?: string | null
   batchStartedAt?: string | null
+  batchRunStartedAt?: string | null
   contentPlanId?: string
   contentPlanVersion?: number
   contentPlanSourceItemId?: string

@@ -130,7 +130,10 @@ export async function readMonitoringData(
              WHEN 'comparison_seo' THEN '1 SEO article' ELSE '1 batch article' END AS workload,
            b.status,
            (b.status = 'completed' AND a.status = 'done' AND NULLIF(btrim(a.draft), '') IS NOT NULL) AS valid,
-           a.payload->>'batchStartedAt' AS "startedAt",
+           -- The attempt that finished (batchRunStartedAt); older rows, or a start after the finish, use the first start.
+           CASE WHEN a.payload->>'batchRunStartedAt' ~ '^[0-9]{4}-' AND a.completed_at IS NOT NULL
+               AND (a.payload->>'batchRunStartedAt')::timestamptz <= a.completed_at
+             THEN a.payload->>'batchRunStartedAt' ELSE a.payload->>'batchStartedAt' END AS "startedAt",
            CASE WHEN b.status = 'completed' THEN a.completed_at END AS "endedAt",
            CASE WHEN b.status = 'completed' THEN COALESCE(a.completed_at, b.updated_at) ELSE b.updated_at END AS "recordedAt",
            b.error_message AS error

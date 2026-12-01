@@ -166,3 +166,35 @@ test("step-by-step articles are reported as runs with measured steps and summed 
     await db.close()
   }
 })
+
+test("a retried batch article is timed from the attempt that finished, not its first start", async () => {
+  const db = new PGlite()
+  const previous = process.env.DATABASE_PROVIDER
+  process.env.DATABASE_PROVIDER = "postgres"
+  try {
+    await db.exec(`CREATE SCHEMA writer_studio;
+ CREATE TABLE writer_studio.kv_store(key text primary key,value jsonb);
+ CREATE TABLE writer_studio.writer_articles(id text,status text,payload jsonb,title text,activity_id text,content_group text,draft text,completed_at timestamptz);
+ CREATE TABLE writer_studio.batch_job_items(id text, batch_job_id text, article_id text, status text, updated_at timestamptz, error_message text);
+ CREATE TABLE writer_studio.writer_ai_usage(id text,article_id text,provider text,model text,step int,input_tokens int,cached_input_tokens int,output_tokens int,cost_usd numeric,cache_hit boolean,called_at timestamptz);
+ INSERT INTO writer_studio.writer_articles VALUES
+   ('retried','done',jsonb_build_object('batchStartedAt', date_trunc('second', now()) - interval '6 hours', 'batchRunStartedAt', date_trunc('second', now()) - interval '12 minutes', 'batchStepRuns','[]'::jsonb),'Retried','b1','comparison_seo','text',date_trunc('second', now()) - interval '2 minutes'),
+   ('older','done',jsonb_build_object('batchStartedAt', date_trunc('second', now()) - interval '20 minutes', 'batchStepRuns','[]'::jsonb),'Older','b1','comparison_seo','text',date_trunc('second', now()) - interval '10 minutes'),
+   ('odd','done',jsonb_build_object('batchStartedAt', date_trunc('second', now()) - interval '30 minutes', 'batchRunStartedAt', date_trunc('second', now()) - interval '1 minute', 'batchStepRuns','[]'::jsonb),'Odd','b1','comparison_seo','text',date_trunc('second', now()) - interval '5 minutes');
+ INSERT INTO writer_studio.batch_job_items VALUES ('i-retried','b1','retried','completed',now(),null),('i-older','b1','older','completed',now(),null),('i-odd','b1','odd','completed',now(),null);`)
+    const client = { query: async (sql: string, values?: any[]) => db.query(sql, values), release: () => {} }
+    const pool = { connect: async () => client, totalCount: 1, idleCount: 0, waitingCount: 0 }
+    const result: any = await readMonitoringData("2020-01-01T00:00:00.000Z", pool as any)
+    const minutes = (id: string) => {
+      const run = (result.jobRuns?.runs ?? []).find((r: any) => r.runId === id)
+      return (Date.parse(run.endedAt) - Date.parse(run.startedAt)) / 60000
+    }
+    assert.equal(minutes("i-retried"), 10, "the hours before Retry are not counted")
+    assert.equal(minutes("i-older"), 10, "articles saved before this change keep their first start")
+    assert.equal(minutes("i-odd"), 25, "an attempt start after the finish falls back to the first start")
+  } finally {
+    if (previous === undefined) delete process.env.DATABASE_PROVIDER
+    else process.env.DATABASE_PROVIDER = previous
+    await db.close()
+  }
+})
