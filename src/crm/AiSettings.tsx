@@ -124,7 +124,7 @@ export function ModelsSettings({ config, onChange }: { config: AppConfig; onChan
     const state = !runner ? tr("đang kiểm tra…", "checking…")
       : !runner.configured ? tr("chưa đặt LOCAL_RUNNER_TOKEN trên Railway", "LOCAL_RUNNER_TOKEN not set on Railway")
       : !runner.online ? tr("runner trên Mac đang offline", "Mac runner offline")
-      : runner.clis.includes(cli) ? tr(`online · ${runner.running} đang chạy · ${runner.queued} chờ`, `online · ${runner.running} running · ${runner.queued} queued`)
+      : runner.clis.includes(cli) ? tr(`online · ${runner.workers ? `${runner.workers} luồng · ` : ""}${runner.running} đang chạy · ${runner.queued} chờ`, `online · ${runner.workers ? `${runner.workers} workers · ` : ""}${runner.running} running · ${runner.queued} queued`)
       : tr(`runner online nhưng Mac chưa có ${cli} CLI`, `runner online but no ${cli} CLI on the Mac`)
     return <>{tr("Chạy qua local runner trên Mac", "Runs through the Mac local runner")} (<code>node scripts/local-runner.mjs</code>) · <b>{state}</b></>
   }

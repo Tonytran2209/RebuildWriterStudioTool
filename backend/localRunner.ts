@@ -24,11 +24,12 @@ const pending = new Map<string, { resolve: (r: RunnerResult) => void; reject: (e
 const pollers: Array<{ clis: Set<RunnerCli>; give: (job: RunnerJob | null) => void }> = [];
 let lastSeen = 0;
 let lastClis: RunnerCli[] = [];
+let lastConcurrency = 0;
 
 export function runnerConfigured() { return (process.env.LOCAL_RUNNER_TOKEN ?? '').length >= 32; }
 export function runnerStatus() {
   const online = Date.now() - lastSeen < ONLINE_MS;
-  return { configured: runnerConfigured(), online, clis: online ? lastClis : [], queued: queue.length, running: pending.size - queue.length };
+  return { configured: runnerConfigured(), online, clis: online ? lastClis : [], workers: online ? lastConcurrency : 0, queued: queue.length, running: pending.size - queue.length };
 }
 
 /**
@@ -82,7 +83,11 @@ function authorized(req: express.Request) {
 }
 
 /** Mounted at /runner, outside the user-session auth: the runner authenticates with LOCAL_RUNNER_TOKEN. */
-export function localRunnerRouter() {
+/**
+ * `concurrency`: how many calls the Mac should run at once. It follows Settings › Pipeline › Max parallel,
+ * so every article running in parallel gets its own runner worker instead of waiting in the queue.
+ */
+export function localRunnerRouter(concurrency: () => Promise<number> = async () => 2) {
   const router = express.Router();
   router.use((req, res, next) => {
     if (!runnerConfigured()) return res.status(404).end();
@@ -108,7 +113,8 @@ export function localRunnerRouter() {
   router.post('/heartbeat', (req, res) => {
     lastSeen = Date.now();
     lastClis = String(req.header('x-runner-clis') ?? '').split(',').map(s => s.trim()).filter((s): s is RunnerCli => s === 'claude' || s === 'codex');
-    res.status(204).end();
+    lastConcurrency = Math.max(0, Math.min(5, Number(req.header('x-runner-concurrency')) || 0));
+    concurrency().then(n => res.json({ concurrency: n }), () => res.json({ concurrency: 2 }));
   });
   router.post('/result/:id', (req, res) => {
     const waiter = pending.get(req.params.id);
@@ -124,4 +130,4 @@ export function localRunnerRouter() {
 }
 
 /** Test hook: forget runner state between tests. */
-export function resetLocalRunner() { queue.length = 0; pollers.length = 0; for (const p of pending.values()) clearTimeout(p.timer); pending.clear(); lastSeen = 0; lastClis = []; }
+export function resetLocalRunner() { queue.length = 0; pollers.length = 0; for (const p of pending.values()) clearTimeout(p.timer); pending.clear(); lastSeen = 0; lastClis = []; lastConcurrency = 0; }

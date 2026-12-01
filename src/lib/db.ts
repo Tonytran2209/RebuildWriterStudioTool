@@ -519,7 +519,7 @@ export interface BackendStatus {
   providers?: Record<string, boolean>
   seoResearch?: boolean
   /** Mac CLI runner (Claude Code / Codex) as seen by the backend. */
-  localRunner?: { configured: boolean; online: boolean; clis: string[]; queued: number; running: number }
+  localRunner?: { configured: boolean; online: boolean; clis: string[]; workers?: number; queued: number; running: number }
   databaseProvider?: string
   storageProvider?: string
   /** From /health/dependencies; undefined when that check could not run. */

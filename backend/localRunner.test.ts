@@ -97,7 +97,7 @@ test('runner: a heartbeat keeps it online while workers are busy, and a call wai
     // Offline at first: the call waits, then the runner's heartbeat arrives and a worker takes the job.
     const answer = runOnLocalRunner({ cli: 'claude', systemPrompt: '', prompt: 'late', jsonMode: false }, { graceMs: 5000 })
     await new Promise(r => setTimeout(r, 300))
-    assert.equal((await fetch(`${s.base}/heartbeat`, { method: 'POST', headers: auth('claude') })).status, 204)
+    assert.equal((await fetch(`${s.base}/heartbeat`, { method: 'POST', headers: auth('claude') })).status, 200)
     assert.equal(runnerStatus().online, true)
     await new Promise(r => setTimeout(r, 1200))
     const job = await (await fetch(`${s.base}/next`, { headers: auth('claude') })).json()
@@ -107,6 +107,25 @@ test('runner: a heartbeat keeps it online while workers are busy, and a call wai
   } finally {
     resetLocalRunner()
     await s.close()
+    delete process.env.LOCAL_RUNNER_TOKEN
+  }
+})
+
+test('runner worker count follows the configured Max parallel and is reported back', async () => {
+  process.env.LOCAL_RUNNER_TOKEN = TOKEN
+  resetLocalRunner()
+  const app = express()
+  app.use(express.json())
+  app.use('/runner', localRunnerRouter(async () => 3))
+  const http = app.listen(0)
+  await new Promise(r => http.once('listening', r))
+  try {
+    const res = await fetch(`http://127.0.0.1:${(http.address() as any).port}/runner/heartbeat`, { method: 'POST', headers: { ...auth('claude'), 'x-runner-concurrency': '2' } })
+    assert.deepEqual(await res.json(), { concurrency: 3 })
+    assert.equal(runnerStatus().workers, 2)
+  } finally {
+    resetLocalRunner()
+    await new Promise(r => http.close(r))
     delete process.env.LOCAL_RUNNER_TOKEN
   }
 })

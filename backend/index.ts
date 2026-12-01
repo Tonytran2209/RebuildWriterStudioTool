@@ -100,7 +100,7 @@ databaseProvider() // Reject invalid providers explicitly; DATABASE_URL never ch
 app.use(cors({ origin: authProvider() === "postgres" ? appOrigin() : process.env.CORS_ORIGIN || true, credentials: true }))
 app.use(express.json({ limit: "10mb" }))
 // Mac CLI runner (Claude Code / Codex): its own token, outside the user-session auth on /api.
-app.use("/runner", localRunnerRouter())
+app.use("/runner", localRunnerRouter(async () => maxParallelOf((await kvGet<any>("writer:config"))?.pipeline)))
 // Read endpoints can populate caches or projections, so freeze every API route
 // during the final snapshot/cutover, not just POST requests.
 app.use("/api", (_req, res, next) => {
@@ -3196,6 +3196,11 @@ async function runBatchArticle(
   }
 }
 
+/** Settings › Pipeline › Max parallel (1–5, default 2): articles generating at once, and the Mac runner's worker count. */
+function maxParallelOf(pipeline: any) {
+  return Math.max(1, Math.min(5, Math.round(Number(pipeline?.maxParallel)) || 2))
+}
+
 // Max parallel (Settings › Pipeline) caps articles generating at once across ALL batches, not per batch.
 const runningArticleIds = new Set<string>()
 const articleSlots = { active: 0, waiters: [] as Array<() => void> }
@@ -3265,7 +3270,7 @@ async function runPausedBatchArticle(articleId: string) {
   const article = (await loadArticles()).find((item) => item.id === articleId)
   if (!article) return
   const pipeline = (await kvGet<any>("writer:config"))?.pipeline
-  await runOneBatchArticle(article, { paused: false, running: true }, Math.max(1, Math.min(5, Math.round(Number(pipeline?.maxParallel)) || 2)))
+  await runOneBatchArticle(article, { paused: false, running: true }, maxParallelOf(pipeline))
 }
 
 async function runBatch(activityId: string) {
@@ -3295,7 +3300,7 @@ async function runBatch(activityId: string) {
       )
       if (!articles.length) break
       const pipeline = (await kvGet<any>("writer:config"))?.pipeline
-      const parallel = Math.max(1, Math.min(5, Math.round(Number(pipeline?.maxParallel)) || 2))
+      const parallel = maxParallelOf(pipeline)
       await runWithConcurrency(articles, parallel, (article) => runOneBatchArticle(article, controller, parallel))
       const queuedDuringRun = (await loadArticles()).some(
         (article) =>

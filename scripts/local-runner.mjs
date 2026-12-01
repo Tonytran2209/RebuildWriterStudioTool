@@ -6,7 +6,8 @@
  *   LOCAL_RUNNER_TOKEN=<same value as on Railway> \
  *   node scripts/local-runner.mjs
  *
- * Optional: RUNNER_CONCURRENCY (default 2), CLAUDE_BIN, CODEX_BIN.
+ * The number of calls run at once follows Settings › Pipeline › Max parallel (sent back on every heartbeat).
+ * Optional: RUNNER_CONCURRENCY (start value until the first heartbeat answers, default 2), CLAUDE_BIN, CODEX_BIN.
  * Only outbound HTTPS to RUNNER_URL; no port is opened on the Mac.
  * Each call runs in a fresh empty temp folder with tools, MCP servers and user config turned off where the CLI
  * allows it, because prompts carry uploaded documents that must never act on this machine.
@@ -18,7 +19,7 @@ import path from 'node:path';
 
 const BASE = (process.env.RUNNER_URL ?? '').replace(/\/$/, '');
 const TOKEN = process.env.LOCAL_RUNNER_TOKEN ?? '';
-const CONCURRENCY = Math.max(1, Math.min(5, Number(process.env.RUNNER_CONCURRENCY) || 2));
+let target = Math.max(1, Math.min(5, Number(process.env.RUNNER_CONCURRENCY) || 2));
 /** Claude Desktop ships Claude Code inside its support folder; use the newest copy when `claude` is not on PATH. */
 function desktopClaude() {
   const root = path.join(os.homedir(), 'Library/Application Support/Claude/claude-code');
@@ -41,7 +42,7 @@ if (!BASE || TOKEN.length < 32) {
 const signedIn = { claude: bin => /"loggedIn":\s*true/.test(spawnSync(bin, ['auth', 'status'], { encoding: 'utf8' }).stdout ?? ''), codex: bin => spawnSync(bin, ['login', 'status'], { encoding: 'utf8' }).status === 0 };
 const clis = Object.entries(BIN).filter(([name, bin]) => onPath(bin) && signedIn[name](bin)).map(([name]) => name);
 if (!clis.length) { console.error('No signed-in claude or codex CLI found. Run `claude auth login` or `codex login` first.'); process.exit(1); }
-console.log(`Writer Studio runner → ${BASE} · CLIs: ${clis.join(', ')} · ${CONCURRENCY} at a time`);
+console.log(`Writer Studio runner → ${BASE} · CLIs: ${clis.join(', ')}`);
 
 const headers = { authorization: `Bearer ${TOKEN}`, 'x-runner-clis': clis.join(','), 'content-type': 'application/json' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -96,6 +97,8 @@ async function callCodex(job, dir) {
 
 async function worker(n) {
   for (;;) {
+    // Fewer workers wanted: the highest-numbered ones leave between jobs, never in the middle of one.
+    if (n > target) { workers.delete(n); return; }
     let job;
     try {
       const res = await fetch(`${BASE}/runner/next`, { headers, signal: AbortSignal.timeout(40_000) });
@@ -124,6 +127,23 @@ async function worker(n) {
   }
 }
 
+const workers = new Set();
+function ensureWorkers() {
+  for (let n = 1; n <= target; n++) if (!workers.has(n)) { workers.add(n); worker(n); }
+}
 // Heartbeat apart from the workers: busy workers do not poll, and the backend must still see the Mac online.
-setInterval(() => { fetch(`${BASE}/runner/heartbeat`, { method: 'POST', headers, signal: AbortSignal.timeout(10_000) }).catch(() => {}); }, 15_000).unref();
-await Promise.all(Array.from({ length: CONCURRENCY }, (_, i) => worker(i + 1)));
+// Its answer carries the worker count from Settings › Pipeline › Max parallel.
+async function heartbeat() {
+  try {
+    const res = await fetch(`${BASE}/runner/heartbeat`, { method: 'POST', headers: { ...headers, 'x-runner-concurrency': String(target) }, signal: AbortSignal.timeout(10_000) });
+    const wanted = res.ok && res.status !== 204 ? Number((await res.json()).concurrency) : NaN;
+    if (Number.isFinite(wanted) && wanted >= 1 && wanted <= 5 && wanted !== target) {
+      console.log(`Workers ${target} → ${wanted} (Settings › Pipeline › Max parallel)`);
+      target = wanted;
+    }
+  } catch { /* offline or older backend: keep the current count */ }
+  ensureWorkers();
+}
+await heartbeat();
+console.log(`${target} at a time`);
+setInterval(heartbeat, 15_000);
