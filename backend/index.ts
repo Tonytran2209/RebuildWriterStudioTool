@@ -2269,6 +2269,9 @@ async function runBatchArticle(
       batchStatus: "running",
       batchError: null,
       batchStartedAt: article.batchStartedAt ?? new Date().toISOString(),
+      // Start of this attempt, for AI Agent Lab's completion time: Retry, re-run or resume after a pause
+      // starts a new attempt; a run picked up again after a restart is still "running" and keeps its start.
+      batchRunStartedAt: article.batchStatus === "running" && article.batchRunStartedAt ? article.batchRunStartedAt : new Date().toISOString(),
       status: "in_progress",
     })
     if (article.articleSpec) {
