@@ -519,7 +519,7 @@ export interface BackendStatus {
   providers?: Record<string, boolean>
   seoResearch?: boolean
   /** Mac CLI runner (Claude Code / Codex) as seen by the backend. */
-  localRunner?: { configured: boolean; online: boolean; clis: string[]; workers?: number; queued: number; running: number }
+  localRunner?: { configured: boolean; online: boolean; clis: string[]; workers?: number; queued: number; running: number; supervised?: boolean; restarting?: boolean }
   databaseProvider?: string
   storageProvider?: string
   /** From /health/dependencies; undefined when that check could not run. */
@@ -554,6 +554,11 @@ export interface ArticleStageVersion {
 export async function getArticleStages(id: string): Promise<ArticleStageVersion[]> {
   const result = await railwayRequest<{ stages: ArticleStageVersion[] }>(`/api/articles/${encodeURIComponent(id)}/stages`)
   return Array.isArray(result.stages) ? result.stages : []
+}
+
+/** Ask the Mac runner (launchd service) to finish its calls and restart; it picks this up on its next heartbeat (≤15 s). */
+export async function restartRunner(): Promise<NonNullable<BackendStatus["localRunner"]>> {
+  return (await railwayRequest<{ localRunner: NonNullable<BackendStatus["localRunner"]> }>("/api/runner/restart", jsonRequest("POST", {}))).localRunner
 }
 
 /** Regenerate an article from a gate (1 Core Idea, 2 Outline, 3 Draft, 4 AI review) through the batch runner. */

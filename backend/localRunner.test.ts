@@ -121,11 +121,32 @@ test('runner worker count follows the configured Max parallel and is reported ba
   await new Promise(r => http.once('listening', r))
   try {
     const res = await fetch(`http://127.0.0.1:${(http.address() as any).port}/runner/heartbeat`, { method: 'POST', headers: { ...auth('claude'), 'x-runner-concurrency': '2' } })
-    assert.deepEqual(await res.json(), { concurrency: 3 })
+    assert.deepEqual(await res.json(), { concurrency: 3, restart: false })
     assert.equal(runnerStatus().workers, 2)
   } finally {
     resetLocalRunner()
     await new Promise(r => http.close(r))
+    delete process.env.LOCAL_RUNNER_TOKEN
+  }
+})
+
+test('restart from Settings: only a supervised online runner gets it, and it clears once the runner restarts', async () => {
+  const { requestRunnerRestart } = await import('./localRunner.ts')
+  const s = await server()
+  const beat = async (started: number, supervised: string) => (await fetch(`${s.base}/heartbeat`, { method: 'POST', headers: { ...auth('claude'), 'x-runner-started': String(started), 'x-runner-supervised': supervised } })).json()
+  try {
+    assert.throws(() => requestRunnerRestart(), /offline/)
+    assert.equal((await beat(1000, '0')).restart, false)
+    assert.throws(() => requestRunnerRestart(), /not running as a service/)
+    assert.equal((await beat(1000, '1')).restart, false)
+    assert.equal(requestRunnerRestart().restarting, true)
+    assert.equal((await beat(1000, '1')).restart, true)
+    // The fresh process reports a later start time: no more restart, status back to normal.
+    assert.equal((await beat(Date.now() + 1, '1')).restart, false)
+    assert.equal(runnerStatus().restarting, false)
+  } finally {
+    resetLocalRunner()
+    await s.close()
     delete process.env.LOCAL_RUNNER_TOKEN
   }
 })

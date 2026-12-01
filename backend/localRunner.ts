@@ -25,11 +25,25 @@ const pollers: Array<{ clis: Set<RunnerCli>; give: (job: RunnerJob | null) => vo
 let lastSeen = 0;
 let lastClis: RunnerCli[] = [];
 let lastConcurrency = 0;
+// Remote restart: the runner reports when it started and whether launchd supervises it (only then does exiting bring it back).
+let lastStartedAt = 0;
+let lastSupervised = false;
+let restartRequestedAt = 0;
 
 export function runnerConfigured() { return (process.env.LOCAL_RUNNER_TOKEN ?? '').length >= 32; }
 export function runnerStatus() {
   const online = Date.now() - lastSeen < ONLINE_MS;
-  return { configured: runnerConfigured(), online, clis: online ? lastClis : [], workers: online ? lastConcurrency : 0, queued: queue.length, running: pending.size - queue.length };
+  return { configured: runnerConfigured(), online, clis: online ? lastClis : [], workers: online ? lastConcurrency : 0, queued: queue.length, running: pending.size - queue.length,
+    supervised: online && lastSupervised, restarting: restartRequestedAt > lastStartedAt };
+}
+
+/** Settings › AI Models › Restart: the next heartbeat tells the runner to finish its calls and exit; launchd starts it again. */
+export function requestRunnerRestart() {
+  const status = runnerStatus();
+  if (!status.online) throw new Error('Mac runner is offline: it cannot receive a restart. Start it on the Mac.');
+  if (!status.supervised) throw new Error('Mac runner is not running as a service, so it would not come back after a restart. Install it with scripts/install-runner-service.sh.');
+  restartRequestedAt = Date.now();
+  return runnerStatus();
 }
 
 /**
@@ -114,7 +128,11 @@ export function localRunnerRouter(concurrency: () => Promise<number> = async () 
     lastSeen = Date.now();
     lastClis = String(req.header('x-runner-clis') ?? '').split(',').map(s => s.trim()).filter((s): s is RunnerCli => s === 'claude' || s === 'codex');
     lastConcurrency = Math.max(0, Math.min(5, Number(req.header('x-runner-concurrency')) || 0));
-    concurrency().then(n => res.json({ concurrency: n }), () => res.json({ concurrency: 2 }));
+    lastStartedAt = Number(req.header('x-runner-started')) || 0;
+    lastSupervised = req.header('x-runner-supervised') === '1';
+    // Cleared by itself: a runner that started after the request answers with a later start time.
+    const restart = lastSupervised && restartRequestedAt > lastStartedAt;
+    concurrency().then(n => res.json({ concurrency: n, restart }), () => res.json({ concurrency: 2, restart }));
   });
   router.post('/result/:id', (req, res) => {
     const waiter = pending.get(req.params.id);
@@ -130,4 +148,4 @@ export function localRunnerRouter(concurrency: () => Promise<number> = async () 
 }
 
 /** Test hook: forget runner state between tests. */
-export function resetLocalRunner() { queue.length = 0; pollers.length = 0; for (const p of pending.values()) clearTimeout(p.timer); pending.clear(); lastSeen = 0; lastClis = []; lastConcurrency = 0; }
+export function resetLocalRunner() { queue.length = 0; pollers.length = 0; for (const p of pending.values()) clearTimeout(p.timer); pending.clear(); lastSeen = 0; lastClis = []; lastConcurrency = 0; lastStartedAt = 0; lastSupervised = false; restartRequestedAt = 0; }

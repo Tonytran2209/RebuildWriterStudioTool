@@ -7,6 +7,7 @@
  *   node scripts/local-runner.mjs
  *
  * The number of calls run at once follows Settings › Pipeline › Max parallel (sent back on every heartbeat).
+ * As a launchd service (kept running, restartable from Settings): scripts/install-runner-service.sh.
  * Optional: RUNNER_CONCURRENCY (start value until the first heartbeat answers, default 2), CLAUDE_BIN, CODEX_BIN.
  * Only outbound HTTPS to RUNNER_URL; no port is opened on the Mac.
  * Each call runs in a fresh empty temp folder with tools, MCP servers and user config turned off where the CLI
@@ -32,6 +33,10 @@ function desktopClaude() {
 const onPath = bin => spawnSync(bin, ['--version'], { stdio: 'ignore' }).status === 0;
 const BIN = { claude: process.env.CLAUDE_BIN || (onPath('claude') ? 'claude' : desktopClaude() || 'claude'), codex: process.env.CODEX_BIN || 'codex' };
 const CALL_TIMEOUT_MS = 18 * 60_000;
+const STARTED_AT = Date.now();
+// Set by scripts/runner-service.sh: launchd restarts the runner when it exits, so a restart from Settings is safe.
+const SUPERVISED = process.env.RUNNER_SUPERVISED === '1';
+let draining = false;
 
 if (!BASE || TOKEN.length < 32) {
   console.error('Set RUNNER_URL and LOCAL_RUNNER_TOKEN (32+ characters, same as on Railway).');
@@ -44,7 +49,7 @@ const clis = Object.entries(BIN).filter(([name, bin]) => onPath(bin) && signedIn
 if (!clis.length) { console.error('No signed-in claude or codex CLI found. Run `claude auth login` or `codex login` first.'); process.exit(1); }
 console.log(`Writer Studio runner → ${BASE} · CLIs: ${clis.join(', ')}`);
 
-const headers = { authorization: `Bearer ${TOKEN}`, 'x-runner-clis': clis.join(','), 'content-type': 'application/json' };
+const headers = { authorization: `Bearer ${TOKEN}`, 'x-runner-clis': clis.join(','), 'x-runner-started': String(STARTED_AT), 'x-runner-supervised': SUPERVISED ? '1' : '0', 'content-type': 'application/json' };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function run(bin, args, input, cwd) {
@@ -98,7 +103,12 @@ async function callCodex(job, dir) {
 async function worker(n) {
   for (;;) {
     // Fewer workers wanted: the highest-numbered ones leave between jobs, never in the middle of one.
-    if (n > target) { workers.delete(n); return; }
+    // A restart from Settings: every worker leaves after its current call; the last one out exits and launchd starts a fresh runner.
+    if (n > target || draining) {
+      workers.delete(n);
+      if (draining && !workers.size) { console.log('Restarting (requested from Settings)'); process.exit(0); }
+      return;
+    }
     let job;
     try {
       const res = await fetch(`${BASE}/runner/next`, { headers, signal: AbortSignal.timeout(40_000) });
@@ -136,13 +146,15 @@ function ensureWorkers() {
 async function heartbeat() {
   try {
     const res = await fetch(`${BASE}/runner/heartbeat`, { method: 'POST', headers: { ...headers, 'x-runner-concurrency': String(target) }, signal: AbortSignal.timeout(10_000) });
-    const wanted = res.ok && res.status !== 204 ? Number((await res.json()).concurrency) : NaN;
+    const answer = res.ok && res.status !== 204 ? await res.json() : {};
+    if (answer.restart && SUPERVISED && !draining) { draining = true; console.log('Restart requested: finishing the calls in progress'); return; }
+    const wanted = Number(answer.concurrency);
     if (Number.isFinite(wanted) && wanted >= 1 && wanted <= 5 && wanted !== target) {
       console.log(`Workers ${target} → ${wanted} (Settings › Pipeline › Max parallel)`);
       target = wanted;
     }
   } catch { /* offline or older backend: keep the current count */ }
-  ensureWorkers();
+  if (!draining) ensureWorkers();
 }
 await heartbeat();
 console.log(`${target} at a time`);

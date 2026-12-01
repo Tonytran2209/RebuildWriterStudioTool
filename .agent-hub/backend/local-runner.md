@@ -13,6 +13,13 @@ Lets any workflow step use Claude Code CLI or Codex CLI on the owner's Mac inste
 - The runner offers a CLI only when it is installed and signed in (`claude auth status`, `codex login status`). Without `claude` on PATH it uses the newest Claude Code bundled with Claude Desktop (`~/Library/Application Support/Claude/claude-code/<version>/<hash>/claude.app/Contents/MacOS/claude`); that copy needs its own `claude auth login --claudeai`. `CLAUDE_BIN` / `CODEX_BIN` override the paths.
 - Settings › AI Models shows the runner state from `/health` (`localRunner`: configured, online, CLIs, running, queued).
 
+## Keeping it running, restarting from Settings
+
+- Install once as a launchd user service: `scripts/install-runner-service.sh install`, run through `railway run … env -i … LOCAL_RUNNER_TOKEN=… RUNNER_URL=…` (exact command at the top of the script) so the token goes from Railway into the login Keychain (`writer-studio-runner`) without showing on screen. The plist `~/Library/LaunchAgents/com.writerstudio.runner.plist` starts `scripts/runner-service.sh` at login and again after any exit (`KeepAlive`, 10 s throttle); log at `~/Library/Logs/writer-studio-runner.log`. `uninstall` removes the service and the Keychain item. Stop any `npm run runner` window first, or two runners share the jobs.
+- `runner-service.sh` reads the token from the Keychain, sets `RUNNER_SUPERVISED=1`, and holds `caffeinate -i` while the runner lives (idle sleep only; closing the lid still sleeps the Mac). PATH is frozen at install time: re-run install after moving node / claude / codex or rotating the token.
+- Restart: Settings › AI Models › "Khởi động lại runner" (shown under the first Mac CLI provider, only when the runner is online and supervised) calls `POST /api/runner/restart` (user session; 409 when offline or not a service). The next heartbeat answers `{ restart: true }`; the runner stops taking jobs, finishes the calls in progress, exits, and launchd starts a fresh one (re-reading the script and re-detecting signed-in CLIs). Heartbeats carry `x-runner-started` and `x-runner-supervised`; the request clears itself once a runner reports a later start time. `/health` `localRunner` adds `supervised` and `restarting`.
+- A runner that is offline cannot hear a restart: launchd already brings back a crashed one, so offline means the Mac is asleep, off, or logged out.
+
 ## Safety on the Mac
 
 Prompts carry uploaded documents and Content Plan text, so the CLI must not be able to act on the machine:
@@ -31,4 +38,4 @@ Prompts carry uploaded documents and Content Plan text, so the CLI must not be a
 
 ## Monitoring
 
-No new sub-job: a runner call is an AI call inside an existing step, recorded by `monitoring.trackAI` with provider `claude-cli` / `codex-cli`.
+No new sub-job: the restart button is a maintenance action outside the `Writer article` pipeline; its click is measured with `trackHandoff` (ui-kpi-v2). A runner call is an AI call inside an existing step, recorded by `monitoring.trackAI` with provider `claude-cli` / `codex-cli`.

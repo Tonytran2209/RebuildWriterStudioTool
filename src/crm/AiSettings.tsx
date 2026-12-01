@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react"
 import type { AIProvider, AppConfig, Article, DocumentFile } from "../types"
-import { pingRailway, type BackendStatus } from "../lib/db"
+import { pingRailway, restartRunner, type BackendStatus } from "../lib/db"
 import { PROVIDER_LABELS } from "../lib/defaultData"
 import { useI18n } from "../lib/i18n"
 import { GATES, STORAGE_GROUPS, type StorageDoc } from "./model"
-import { I } from "./ui"
+import { I, toast, toastErr, trackHandoff } from "./ui"
 
 const RAILWAY_URL = "https://rebuildwriterstudiotool-production.up.railway.app"
 const Sec = ({ title, desc, children }: { title: ReactNode; desc?: ReactNode; children: ReactNode }) => <section><h2>{title}</h2>{desc ? <p className="desc">{desc}</p> : <div style={{ height: 12 }} />}{children}</section>
@@ -118,7 +118,19 @@ export function ModelsSettings({ config, onChange }: { config: AppConfig; onChan
   const [editing, setEditing] = useState<string | null>(null)
   const [runner, setRunner] = useState<BackendStatus["localRunner"] | null>(null)
   const hasCli = providers.some(p => p.endsWith("-cli"))
-  useEffect(() => { if (hasCli) void pingRailway(RAILWAY_URL).then(s => setRunner(s.localRunner ?? null)) }, [hasCli])
+  const refreshRunner = () => pingRailway(RAILWAY_URL).then(s => setRunner(s.localRunner ?? null))
+  useEffect(() => { if (hasCli) void refreshRunner() }, [hasCli])
+  const [restarting, setRestarting] = useState(false)
+  const restart = async (eventTimeStamp: number) => {
+    setRestarting(true)
+    try {
+      setRunner(await trackHandoff(eventTimeStamp, restartRunner))
+      toast(tr("Đã gửi lệnh: runner chạy nốt các lượt đang dở rồi khởi động lại", "Sent: the runner finishes its calls in progress, then restarts"))
+      // The runner hears it within 15 s and is back about 10 s after its last call ends.
+      setTimeout(() => void refreshRunner(), 30_000)
+    } catch (err) { toastErr(err) } finally { setRestarting(false) }
+  }
+  const firstCli = providers.find(p => p.endsWith("-cli"))
   const runnerDesc = (provider: string) => {
     const cli = provider === "codex-cli" ? "codex" : "claude"
     const state = !runner ? tr("đang kiểm tra…", "checking…")
@@ -126,7 +138,12 @@ export function ModelsSettings({ config, onChange }: { config: AppConfig; onChan
       : !runner.online ? tr("runner trên Mac đang offline", "Mac runner offline")
       : runner.clis.includes(cli) ? tr(`online · ${runner.workers ? `${runner.workers} luồng · ` : ""}${runner.running} đang chạy · ${runner.queued} chờ`, `online · ${runner.workers ? `${runner.workers} workers · ` : ""}${runner.running} running · ${runner.queued} queued`)
       : tr(`runner online nhưng Mac chưa có ${cli} CLI`, `runner online but no ${cli} CLI on the Mac`)
-    return <>{tr("Chạy qua local runner trên Mac", "Runs through the Mac local runner")} (<code>node scripts/local-runner.mjs</code>) · <b>{state}</b></>
+    // One runner serves both CLI providers: the restart control sits under the first one only.
+    const control = provider !== firstCli || !runner?.online ? null
+      : runner.restarting ? <> · {tr("đang khởi động lại…", "restarting…")}</>
+      : runner.supervised ? <> · <button className="btn" disabled={restarting} onClick={e => void restart(e.timeStamp)}><I n="refresh" />{tr("Khởi động lại runner", "Restart runner")}</button></>
+      : <> · {tr("muốn khởi động lại từ đây: cài runner dạng dịch vụ", "to restart from here, install the runner as a service")} (<code>scripts/install-runner-service.sh</code>)</>
+    return <>{tr("Chạy qua local runner trên Mac", "Runs through the Mac local runner")} (<code>node scripts/local-runner.mjs</code>) · <b>{state}</b>{control}</>
   }
   return <>{providers.map(provider => {
     const models = config.models.filter(m => m.provider === provider)

@@ -11,6 +11,7 @@ All endpoints are served by Railway. Authenticated client calls use `src/lib/db.
 | --- | --- | --- |
 | Auth | `/api/auth/*` | Backend |
 | AI generation | Batch runner (`/api/batches/*`), `/api/seo/research` | Backend/workflow |
+| Mac CLI runner | `/runner/*` (runner token), `POST /api/runner/restart` (see `local-runner.md`) | Backend |
 | Articles | `/api/articles/*` | Backend + database |
 | Content plans | `/api/content-plans/*` | Backend + database |
 | Batches | `/api/batches/*` | Backend/workflow |

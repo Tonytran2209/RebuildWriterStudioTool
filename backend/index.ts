@@ -21,7 +21,7 @@ import { access } from "node:fs/promises"
 import { constants as fsConstants } from "node:fs"
 import { fileURLToPath } from "url"
 import { generate, getAvailableProviders } from "./providers.ts"
-import { localRunnerRouter, runnerStatus } from "./localRunner.ts"
+import { localRunnerRouter, requestRunnerRestart, runnerStatus } from "./localRunner.ts"
 import { assertStructuredDraftFields, isCompleteStructuredDraft, structuredDraftTokenBudget } from "./draftContract.ts"
 import { isCompleteSemanticReview, semanticReviewTokenBudget } from "./semanticReviewContract.ts"
 import {
@@ -4859,6 +4859,10 @@ app.delete("/api/articles/:id", async (req, res) => {
 })
 
 // ─── Config ───────────────────────────────────────────────────────────────────
+
+app.post("/api/runner/restart", (_req, res) => {
+  try { res.json({ localRunner: requestRunnerRestart() }) } catch (error: any) { res.status(409).json({ error: error.message }) }
+})
 
 app.get("/api/config", async (_req, res) => {
   try {
