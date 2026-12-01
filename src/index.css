@@ -155,13 +155,6 @@ html, body, #root {
   background: var(--ui-bg);
   color: var(--ui-text);
   font-family: var(--ui-font);
-  user-select: none;
-}
-
-.codex-dark input,
-.codex-dark textarea,
-.codex-dark [contenteditable='true'] {
-  user-select: text;
 }
 
 .codex-dark .app-icon {

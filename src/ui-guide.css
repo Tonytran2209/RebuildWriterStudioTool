@@ -34,6 +34,8 @@ body { color: var(--ui-text); font: 400 13px/1.5 var(--ui-font); -webkit-font-sm
    resolved by source order (this file is imported after the legacy themes).
    --------------------------------------------------------------------------- */
 ::selection { background: var(--ui-accent-soft); color: inherit; }
+/* accent-soft is almost the page colour in dark mode: a translucent accent keeps the selection visible. */
+.codex-dark ::selection { background: rgba(84, 114, 228, 0.45); color: inherit; }
 .writer-app { font-family: var(--ui-font); font-size: 13px; letter-spacing: 0; }
 .writer-app :where(h1, h2) { font-weight: 600; letter-spacing: -0.01em; }
 .writer-app a:not([class]) { color: var(--ui-link); }
