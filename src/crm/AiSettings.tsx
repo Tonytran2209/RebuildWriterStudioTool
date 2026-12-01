@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useState, type ReactNode } from "react"
 import type { AIProvider, AppConfig, Article, DocumentFile } from "../types"
 import { pingRailway, restartRunner, type BackendStatus } from "../lib/db"
 import { PROVIDER_LABELS } from "../lib/defaultData"
@@ -75,6 +75,61 @@ export function SystemStatus({ config, docs = [] }: { config: AppConfig; docs?: 
   </Sec>
 }
 
+/**
+ * Mac runner status in Settings › AI Models (demo box rows): connection, signed-in CLIs, load, and the remote restart.
+ * Refreshes every 15 s while open, and again after a restart.
+ */
+function RunnerStatus({ onStatus }: { onStatus: (status: BackendStatus["localRunner"] | null) => void }) {
+  const { tr } = useI18n()
+  const [runner, setRunner] = useState<BackendStatus["localRunner"] | null>(null)
+  const [checking, setChecking] = useState(true)
+  const [restarting, setRestarting] = useState(false)
+  const refresh = () => { setChecking(true); return pingRailway(RAILWAY_URL).then(s => { setRunner(s.localRunner ?? null); onStatus(s.localRunner ?? null) }).finally(() => setChecking(false)) }
+  useEffect(() => {
+    void refresh()
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh() }, 15_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const restart = async (eventTimeStamp: number) => {
+    setRestarting(true)
+    try {
+      const next = await trackHandoff(eventTimeStamp, restartRunner)
+      setRunner(next); onStatus(next)
+      toast(tr("Đã gửi lệnh: runner chạy nốt các lượt đang dở rồi khởi động lại", "Sent: the runner finishes its calls in progress, then restarts"))
+    } catch (err) { toastErr(err) } finally { setRestarting(false) }
+  }
+  const state: "checking" | "unset" | "restarting" | "online" | "offline" = !runner ? "checking" : !runner.configured ? "unset" : runner.restarting ? "restarting" : runner.online ? "online" : "offline"
+  const head = {
+    checking: [null, tr("Đang kiểm tra", "Checking"), tr("Đang hỏi Railway…", "Asking Railway…")],
+    unset: [false, tr("Chưa cấu hình", "Not set up"), tr("Đặt LOCAL_RUNNER_TOKEN (32+ ký tự) trên Railway để dùng Claude/Codex trên Mac.", "Set LOCAL_RUNNER_TOKEN (32+ characters) on Railway to use Claude/Codex on the Mac.")],
+    restarting: [null, tr("Đang khởi động lại", "Restarting"), tr("Runner chạy nốt các lượt đang dở rồi tự bật lại, thường trong khoảng 30 giây.", "The runner finishes its calls in progress, then comes back, usually within 30 seconds.")],
+    online: [true, "Online", runner?.supervised ? tr("Chạy dạng dịch vụ trên Mac: tự bật khi đăng nhập và sau khi bị tắt.", "Runs as a Mac service: starts at login and after any exit.") : tr("Chạy tay trong Terminal: đóng cửa sổ là runner tắt.", "Running by hand in Terminal: closing the window stops it.")],
+    offline: [false, "Offline", tr("Mac đang tắt, ngủ, mất mạng hoặc runner chưa chạy. Các bước dùng Mac CLI sẽ chờ 2 phút rồi báo lỗi.", "The Mac is off, asleep, offline, or the runner is not started. Steps on a Mac CLI wait 2 minutes, then fail.")],
+  }[state] as [boolean | null, string, string]
+  return <Sec title={<span style={{ display: "flex", alignItems: "center", gap: 8 }}>Mac runner<Light ok={head[0]} on={head[1]} off={head[1]} wait={head[1]} /></span>}
+    desc={tr("Máy Mac nhận các lệnh AI dùng Claude Code / Codex CLI (scripts/local-runner.mjs). Một runner phục vụ cả hai.", "The Mac that answers AI calls on Claude Code / Codex CLI (scripts/local-runner.mjs). One runner serves both.")}>
+    <div className="box">
+      <div className="box-row"><I n="device-laptop" /><div className="grow">{tr("Kết nối", "Connection")}<div className="s">{head[2]}</div></div>
+        <button className="icon-btn" aria-label={tr("Kiểm tra lại", "Check again")} title={tr("Kiểm tra lại", "Check again")} disabled={checking} onClick={() => void refresh()}><I n={checking ? "loader-2" : "refresh"} /></button>
+        <Light ok={head[0]} on={head[1]} off={head[1]} wait={head[1]} /></div>
+      {runner?.online && <>
+        <div className="box-row"><I n="terminal-2" /><div className="grow">CLI<div className="s">{tr("CLI đã cài và đăng nhập trên Mac", "CLIs installed and signed in on the Mac")}</div></div>
+          {/* A CLI the Mac does not have is not an error (not every team uses both): gray, not red. */}
+          {(["claude", "codex"] as const).map(cli => { const has = runner.clis.includes(cli); return <span key={cli} className={`tag t-${has ? "green" : "gray"}`} title={has ? tr("Đã cài và đăng nhập", "Installed and signed in") : tr("Chưa cài hoặc chưa đăng nhập trên Mac", "Not installed or not signed in on the Mac")}>{has && <I n="check" />}{cli}</span> })}</div>
+        <div className="box-row"><I n="arrows-split" /><div className="grow">{tr("Tải", "Load")}<div className="s">{tr("Số luồng theo Settings › Pipeline › Max parallel", "Workers follow Settings › Pipeline › Max parallel")}</div></div>
+          <span className="tag t-gray">{runner.workers ?? 0} {tr("luồng", "workers")}</span>
+          <span className={`tag t-${runner.running ? "blue" : "gray"}`}>{runner.running} {tr("đang chạy", "running")}</span>
+          <span className={`tag t-${runner.queued ? "orange" : "gray"}`}>{runner.queued} {tr("chờ", "queued")}</span></div>
+      </>}
+      {runner?.configured && <div className="box-row"><I n="power" /><div className="grow">{tr("Khởi động lại runner", "Restart runner")}<div className="s">{
+        !runner.online ? tr("Cần runner online để nhận lệnh. Dịch vụ trên Mac tự bật lại khi Mac thức và có mạng.", "The runner must be online to receive it. The Mac service comes back by itself once the Mac is awake and online.")
+        : runner.supervised ? tr("Chạy nốt các lượt AI đang dở, rồi bật lại runner mới (đọc lại script, kiểm tra lại CLI).", "Finishes the AI calls in progress, then starts a fresh runner (reloads the script, re-checks the CLIs).")
+        : <>{tr("Chỉ có khi runner chạy dạng dịch vụ. Cài một lần bằng", "Only for a runner installed as a service. Install once with")} <code>scripts/install-runner-service.sh</code></>}</div></div>
+        <button className="btn" disabled={!runner.online || !runner.supervised || runner.restarting || restarting} onClick={e => void restart(e.timeStamp)}><I n="refresh" />{runner.restarting || restarting ? tr("Đang khởi động lại…", "Restarting…") : tr("Khởi động lại", "Restart")}</button></div>}
+    </div>
+  </Sec>
+}
+
 const Light = ({ ok, on, off, wait }: { ok: boolean | null | undefined; on: string; off: string; wait?: string }) =>
   <span className={`tag t-${ok ? "green" : ok === false ? "red" : "gray"}`}>{ok ? on : ok === false ? off : wait ?? "—"}</span>
 
@@ -116,40 +171,23 @@ export function ModelsSettings({ config, onChange }: { config: AppConfig; onChan
   const speed = { fast: tr("Nhanh", "Fast"), medium: tr("Trung bình", "Medium"), slow: tr("Chậm", "Slow") }
   // Prices are edited on demand, keeping each model one row like the demo.
   const [editing, setEditing] = useState<string | null>(null)
-  const [runner, setRunner] = useState<BackendStatus["localRunner"] | null>(null)
-  const hasCli = providers.some(p => p.endsWith("-cli"))
-  const refreshRunner = () => pingRailway(RAILWAY_URL).then(s => setRunner(s.localRunner ?? null))
-  useEffect(() => { if (hasCli) void refreshRunner() }, [hasCli])
-  const [restarting, setRestarting] = useState(false)
-  const restart = async (eventTimeStamp: number) => {
-    setRestarting(true)
-    try {
-      setRunner(await trackHandoff(eventTimeStamp, restartRunner))
-      toast(tr("Đã gửi lệnh: runner chạy nốt các lượt đang dở rồi khởi động lại", "Sent: the runner finishes its calls in progress, then restarts"))
-      // The runner hears it within 15 s and is back about 10 s after its last call ends.
-      setTimeout(() => void refreshRunner(), 30_000)
-    } catch (err) { toastErr(err) } finally { setRestarting(false) }
-  }
   const firstCli = providers.find(p => p.endsWith("-cli"))
-  const runnerDesc = (provider: string) => {
+  const [runner, setRunner] = useState<BackendStatus["localRunner"] | null>(null)
+  // A CLI provider only shows whether its CLI is ready; the runner itself has one status box above them.
+  const cliState = (provider: string) => {
     const cli = provider === "codex-cli" ? "codex" : "claude"
-    const state = !runner ? tr("đang kiểm tra…", "checking…")
-      : !runner.configured ? tr("chưa đặt LOCAL_RUNNER_TOKEN trên Railway", "LOCAL_RUNNER_TOKEN not set on Railway")
-      : !runner.online ? tr("runner trên Mac đang offline", "Mac runner offline")
-      : runner.clis.includes(cli) ? tr(`online · ${runner.workers ? `${runner.workers} luồng · ` : ""}${runner.running} đang chạy · ${runner.queued} chờ`, `online · ${runner.workers ? `${runner.workers} workers · ` : ""}${runner.running} running · ${runner.queued} queued`)
-      : tr(`runner online nhưng Mac chưa có ${cli} CLI`, `runner online but no ${cli} CLI on the Mac`)
-    // One runner serves both CLI providers: the restart control sits under the first one only.
-    const control = provider !== firstCli || !runner?.online ? null
-      : runner.restarting ? <> · {tr("đang khởi động lại…", "restarting…")}</>
-      : runner.supervised ? <> · <button className="btn" disabled={restarting} onClick={e => void restart(e.timeStamp)}><I n="refresh" />{tr("Khởi động lại runner", "Restart runner")}</button></>
-      : <> · {tr("muốn khởi động lại từ đây: cài runner dạng dịch vụ", "to restart from here, install the runner as a service")} (<code>scripts/install-runner-service.sh</code>)</>
-    return <>{tr("Chạy qua local runner trên Mac", "Runs through the Mac local runner")} (<code>node scripts/local-runner.mjs</code>) · <b>{state}</b>{control}</>
+    return !runner ? <Light ok={null} on="" off="" wait={tr("Đang kiểm tra", "Checking")} />
+      : !runner.online ? <Light ok={false} on="" off={tr("Runner offline", "Runner offline")} />
+      : <Light ok={runner.clis.includes(cli)} on={tr(`${cli} sẵn sàng`, `${cli} ready`)} off={tr(`Mac chưa có ${cli}`, `No ${cli} on the Mac`)} />
   }
   return <>{providers.map(provider => {
     const models = config.models.filter(m => m.provider === provider)
     const active = models.some(m => m.enabled)
-    return <Sec key={provider} title={<span style={{ display: "flex", alignItems: "center", gap: 8 }}>{PROVIDER_LABELS[provider]?.label || provider}<span className={`tag t-${active ? "green" : "gray"}`}>{active ? "Active" : "Inactive"}</span></span>}
-      desc={provider.endsWith("-cli") ? runnerDesc(provider) : <>API key: <code>{API_KEY_NAMES[provider as AIProvider]}</code> {tr("(đặt trong biến môi trường Railway)", "(set in Railway environment variables)")}</>}>
+    const isCli = provider.endsWith("-cli")
+    return <Fragment key={provider}>
+    {provider === firstCli && <RunnerStatus onStatus={setRunner} />}
+    <Sec title={<span style={{ display: "flex", alignItems: "center", gap: 8 }}>{PROVIDER_LABELS[provider]?.label || provider}<span className={`tag t-${active ? "green" : "gray"}`}>{active ? "Active" : "Inactive"}</span>{isCli && cliState(provider)}</span>}
+      desc={isCli ? tr("Chạy trên máy Mac qua Mac runner (tình trạng ở khung phía trên). Không tính phí theo token.", "Runs on the Mac through the Mac runner (status in the box above). No per-token cost.") : <>API key: <code>{API_KEY_NAMES[provider as AIProvider]}</code> {tr("(đặt trong biến môi trường Railway)", "(set in Railway environment variables)")}</>}>
       <div className="box">{models.map(m => {
         const p = m.pricing, usd = (v?: number) => v == null ? "–" : `$${v}`
         return <div key={m.id} className="box-row" style={{ flexWrap: "wrap" }}>
@@ -165,5 +203,6 @@ export function ModelsSettings({ config, onChange }: { config: AppConfig; onChan
         </div>
       })}</div>
     </Sec>
+    </Fragment>
   })}</>
 }
