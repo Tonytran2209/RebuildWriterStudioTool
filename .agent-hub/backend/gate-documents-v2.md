@@ -82,13 +82,15 @@ Thứ tự được giữ cố định, để phần đầu prompt giống hệt
   4. STANDARD
   5. BRAND_CONTEXT
   ── điểm cache (cache breakpoint) ──
-  6. EVIDENCE (trích đoạn theo bài)
-  7. CONTENT_PLAN (chỉ ở G1)
+  6. APPROVED_EXAMPLE (chỉ G2/G3: bài người đã gắn Approved Article)
+  7. EVIDENCE (trích đoạn theo bài)
+  8. CONTENT_PLAN (chỉ ở G1)
 [user]
   task của bài + GATE SETTINGS (các con số lấy từ Settings, viết thành câu)
 ```
 
-**Thứ tự ưu tiên khi các nguồn mâu thuẫn:** PLATFORM CONTRACT > GATE SETTINGS > STANDARD > PLAYBOOK > SUPPORTING_PLAYBOOK > BRAND_CONTEXT.
+**Thứ tự ưu tiên khi các nguồn mâu thuẫn:** PLATFORM CONTRACT > GATE SETTINGS > STANDARD > PLAYBOOK > SUPPORTING_PLAYBOOK > BRAND_CONTEXT > APPROVED_EXAMPLE.
+- **Approved Article làm mẫu** (`backend/approvedExamples.ts`): bài được bật công tắc Approved Article trong panel Review vào chỉ mục `writer:approved-articles`. Chỉ mục này được tạo một lần từ toàn bộ bài khi G2/G3 cần lần đầu, và được cập nhật mỗi khi bật/tắt công tắc hoặc khi sửa tay một bài mẫu. G2 nhận dàn heading (H1–H4) của tối đa 2 bài; G3 nhận nguyên văn 1 bài (bỏ chỗ giữ ảnh, tối đa 24.000 ký tự). Bài mẫu được chọn theo thứ tự: cùng cấu trúc outline, nếu không có thì cùng loại bài (SEO/Editorial), bài duyệt mới nhất trước, không bao giờ lấy chính bài đang viết. Model học cấu trúc, độ sâu và cách dùng bằng chứng, không chép câu và không lấy dữ kiện từ bài mẫu. Không có bài mẫu hoặc đọc lỗi thì Gate vẫn chạy như cũ.
 - Evidence chỉ cung cấp dữ kiện. Content Plan chỉ cung cấp chủ đề.
 - Brand context quyết định giọng văn và góc nhìn, không quyết định cấu trúc bài.
 

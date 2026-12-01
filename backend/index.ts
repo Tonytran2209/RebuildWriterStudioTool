@@ -23,6 +23,7 @@ import { fileURLToPath } from "url"
 import { generate, getAvailableProviders } from "./providers.ts"
 import { localRunnerRouter, requestRunnerRestart, runnerStatus } from "./localRunner.ts"
 import { addComment, addReply, removeComment, removeReply, updateComment } from "./articleComments.ts"
+import { APPROVED_INDEX_KEY, updateApprovedIndex } from "./approvedExamples.ts"
 import { assertStructuredDraftFields, isCompleteStructuredDraft, structuredDraftTokenBudget } from "./draftContract.ts"
 import { isCompleteSemanticReview, semanticReviewTokenBudget } from "./semanticReviewContract.ts"
 import {
@@ -4735,6 +4736,11 @@ app.put("/api/articles/:id", async (req, res) => {
           id,
           updatedAt: new Date().toISOString(),
         }
+        // Human review is stamped with the signed-in account, never a name the browser sends.
+        if (fields.humanReview && typeof fields.humanReview === "object")
+          next.humanReview = { ...fields.humanReview, reviewer: (req as AuthenticatedRequest).auth?.email || fields.humanReview.reviewer, reviewedAt: next.updatedAt }
+        if (fields.approvedArticle && typeof fields.approvedArticle === "object")
+          next.approvedArticle = { by: (req as AuthenticatedRequest).auth?.email || fields.approvedArticle.by, at: next.updatedAt }
         if (typeof fields.draft === "string" && fields.draft !== existing.draft) {
           // A pipeline still writing this article would overwrite the hand edit.
           if (activeBatchManualMutationError(existing)) throw new Error(activeBatchManualMutationError(existing)!)
@@ -4771,6 +4777,12 @@ app.put("/api/articles/:id", async (req, res) => {
         await projectArticleStageRuns(existing)
         await projectArticleStageRuns(next)
         await kvSet(`${ARTICLE_PREFIX}${id}`, next)
+        // Approved Articles feed G2/G3 as examples through a small index (see approvedExamples.ts).
+        if (Object.prototype.hasOwnProperty.call(fields, "approvedArticle") || (existing.approvedArticle && typeof fields.draft === "string"))
+          // No index yet: the first G2/G3 that needs it builds it from every article, this one included.
+          // shortcut: read-modify-write without a lock; two people toggling at the same instant could drop one entry until the next toggle.
+          await kvGet<any[]>(APPROVED_INDEX_KEY).then(index => Array.isArray(index) ? kvSet(APPROVED_INDEX_KEY, updateApprovedIndex(index, next)) : undefined)
+            .catch(error => console.warn("[approved-index]", error?.message))
         // A deliberate idea selection is the highest-signal feedback available
         // in the manual workflow. Keep only a compact, non-evidentiary card so
         // future runs can reuse preferences without replaying old documents.

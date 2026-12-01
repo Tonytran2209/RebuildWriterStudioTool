@@ -680,6 +680,8 @@ export interface ActionDataSource {
 export interface CommentReply { id: string; body: string; author: string; authorRole: string; createdAt: string }
 export interface ArticleComment {
   id: string
+  /** "revision": the general feedback of a Request Revision, not pinned to a passage. */
+  kind?: "passage" | "revision"
   quote: string
   prefix: string
   suffix: string

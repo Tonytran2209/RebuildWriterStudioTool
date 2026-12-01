@@ -201,7 +201,7 @@ const CommentCard = memo(function CommentCard({ c, articleId, me, active, missin
   const canDelete = (author: string) => author === me.email || me.role === "admin"
   return <div id={`cmt-${c.id}`} className={`cmt${active ? " on" : ""}${c.resolvedAt ? " done" : ""}${!read && !c.resolvedAt ? " unread" : ""}`} onClick={() => onFocus(c.id)}>
     <Who email={c.author} role={c.authorRole} at={c.createdAt} />
-    <div className="cmt-quote">“{c.quote}”{missing && <div className="cmt-gone">{tr("Đoạn này không còn trong bài (đã sửa)", "Passage no longer in the text (edited)")}</div>}</div>
+    {c.kind === "revision" ? <div><span className="tag t-orange">Request Revision</span></div> : <div className="cmt-quote">“{c.quote}”{missing && <div className="cmt-gone">{tr("Đoạn này không còn trong bài (đã sửa)", "Passage no longer in the text (edited)")}</div>}</div>}
     <div className="cmt-body">{c.body}</div>
     {(c.replies ?? []).map((r: CommentReply) => <div key={r.id} className="cmt-reply">
       <Who email={r.author} role={r.authorRole} at={r.createdAt} />
@@ -263,7 +263,8 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
 
   const html = useMemo(() => markdownToHtml(normalizeDraftOutput(draftWithoutImagePlaceholders(draft))), [draft])
   const visible = useMemo(() => comments.filter(c => showResolved || !c.resolvedAt), [comments, showResolved])
-  const anchors = useMemo(() => visible.map(c => `${c.id}\u0001${c.quote}\u0001${c.prefix}`).join("\u0002"), [visible])
+  const passages = useMemo(() => visible.filter(c => c.kind !== "revision"), [visible])
+  const anchors = useMemo(() => passages.map(c => `${c.id}\u0001${c.quote}\u0001${c.prefix}`).join("\u0002"), [passages])
 
   // Optimistic: the change shows at once; the server's list replaces it, or the old list comes back on error.
   const act = async (t: number, optimistic: (list: ArticleComment[]) => ArticleComment[], job: () => Promise<ArticleComment[]>, done?: string) => {
@@ -289,12 +290,13 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
   const sendComment = async (body: string, t: number) => {
     if (!composing) return false
     const c = composing
-    const ok = await act(t, list => [...list, { id: `tmp-${Date.now()}`, quote: c.quote, prefix: c.prefix, suffix: c.suffix, body, author: me.email, authorRole: me.role, createdAt: new Date().toISOString(), readBy: [me.email] }],
+    const ok = await act(t, list => [...list, { id: `tmp-${Date.now()}`, kind: "passage" as const, quote: c.quote, prefix: c.prefix, suffix: c.suffix, body, author: me.email, authorRole: me.role, createdAt: new Date().toISOString(), readBy: [me.email] }],
       () => db.addArticleComment(article.id, { quote: c.quote, prefix: c.prefix, suffix: c.suffix, body }))
     if (ok) { setComposing(null); window.getSelection()?.removeAllRanges() }
     return ok
   }
 
+  const review = article.humanReview
   const open = comments.filter(c => !c.resolvedAt).length
   const unread = comments.filter(c => !c.resolvedAt && !c.readBy?.includes(me.email)).length
   const meta = <div className="box" style={{ marginBottom: 12 }}>
@@ -311,19 +313,24 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
           <span className="muted">{tr("Bôi đen một đoạn để comment", "Select a passage to comment")}</span>
           {article.manualDraftEdit && <span className="muted" style={{ marginLeft: "auto" }}>{tr("Sửa tay bởi", "Edited by")} {person(article.manualDraftEdit.by)} · {ago(article.manualDraftEdit.at)}</span>}
         </div>
-        <ArticleView html={html} anchors={anchors} comments={visible} active={active} onSelect={setPending} onMarkClick={onMarkClick} onMissing={setMissing} />
+        <ArticleView html={html} anchors={anchors} comments={passages} active={active} onSelect={setPending} onMarkClick={onMarkClick} onMissing={setMissing} />
         {pending && <button className="btn primary final-add" style={{ top: pending.top - 36 }} onMouseDown={e => e.preventDefault()} onClick={() => { setComposing(pending); setPending(null) }}><I n="message-plus" />Comment</button>}
       </div>}
     <aside className="final-side">
       <div className="final-side-head"><b>Comments</b><span className="muted">{open} {tr("mở", "open")}{unread ? ` · ${unread} ${tr("chưa đọc", "unread")}` : ""}</span>
         <label className="muted" style={{ marginLeft: "auto" }}><input type="checkbox" checked={showResolved} onChange={e => setShowResolved(e.target.checked)} /> {tr("Hiện đã giải quyết", "Show resolved")}</label></div>
+      {review && <div className="final-review">
+        <span className={`tag t-${review.status === "approved" ? "green" : "orange"}`}>{review.status === "approved" ? tr("Đã duyệt", "Approved") : tr("Cần sửa", "Needs Revision")}</span>
+        {review.reviewer && <span className="rchip"><Av name={person(review.reviewer)} round />{person(review.reviewer)}</span>}
+        <span className="muted">{ago(review.reviewedAt)}</span>
+      </div>}
       {composing && <div className="cmt on">
         <Who email={me.email} role={me.role} at={new Date().toISOString()} />
         <div className="cmt-quote">“{composing.quote}”</div>
         <Composer autoFocus placeholder={tr("Viết feedback… (Ctrl+Enter để gửi)", "Write feedback… (Ctrl+Enter to send)")} submit={tr("Gửi", "Send")} onSend={sendComment} onCancel={() => setComposing(null)} />
       </div>}
       {!visible.length && !composing && <div className="muted" style={{ padding: 8 }}>{tr("Chưa có comment.", "No comments yet.")}</div>}
-      {visible.map(c => <CommentCard key={c.id} c={c} articleId={article.id} me={me} active={active === c.id} missing={missing.has(c.id)} onFocus={focusComment} onAct={stableAct} />)}
+      {[...visible].sort((x, y) => Number(y.kind === "revision") - Number(x.kind === "revision")).map(c => <CommentCard key={c.id} c={c} articleId={article.id} me={me} active={active === c.id} missing={missing.has(c.id)} onFocus={focusComment} onAct={stableAct} />)}
     </aside>
   </div>
 }

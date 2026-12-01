@@ -494,3 +494,4 @@
 .crm .link-btn{align-self:flex-start;border:0;background:none;padding:0;color:var(--f3);font-size:12px;cursor:pointer}
 .crm .link-btn:hover{color:var(--danger)}
 .crm .cmt-head .av{width:20px;height:20px;font-size:11px}
+.crm .final-review{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;padding:6px 0;border-bottom:1px solid var(--b2)}

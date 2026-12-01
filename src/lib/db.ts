@@ -566,7 +566,7 @@ const commentsPath = (id: string, commentId?: string) => `/api/articles/${encode
 export async function listArticleComments(id: string): Promise<ArticleComment[]> {
   return (await railwayRequest<{ comments: ArticleComment[] }>(commentsPath(id))).comments ?? []
 }
-export async function addArticleComment(id: string, input: { quote: string; prefix: string; suffix: string; body: string }): Promise<ArticleComment[]> {
+export async function addArticleComment(id: string, input: { kind?: "passage" | "revision"; quote?: string; prefix?: string; suffix?: string; body: string }): Promise<ArticleComment[]> {
   return (await railwayRequest<{ comments: ArticleComment[] }>(commentsPath(id), jsonRequest("POST", input))).comments ?? []
 }
 export async function updateArticleComment(id: string, commentId: string, change: { read?: true; resolved?: boolean }): Promise<ArticleComment[]> {

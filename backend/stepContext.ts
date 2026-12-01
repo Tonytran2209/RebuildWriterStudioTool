@@ -1,4 +1,5 @@
-import { kvGet } from './supabase.ts';
+import { kvGet, kvGetByPrefix, kvSet } from './supabase.ts';
+import { APPROVED_INDEX_KEY, approvedRefOf, exampleContent, examplesForStep, pickExamples, type ApprovedRef } from './approvedExamples.ts';
 import { extractStructuredSections, type StructuredSection } from './documentStructure.ts';
 import { CACHEABLE_ROLES, GATE_DOCUMENT_CONTRACT, ROLE_ORDER, RULE_ROLES, WHOLE_ROLES, kbRoleOf, ruleRoleOf, type GateRole } from '../shared/gateDocuments.ts';
 
@@ -182,6 +183,7 @@ async function resolveDocuments(stepNumber: number, articleId?: string) {
     ...readyFiles.filter(file => file.category === 'rules' && allowedRules.has(file.id)).map(document => ({ role: ruleRoleOf(document, config, stepNumber), document })),
   ];
   if (!resolved.length) throw new Error(`Step ${stepNumber} chưa được cấp quyền đọc tài liệu nào.`);
+  resolved.push(...await approvedExampleDocs(stepNumber, article));
   // G2/G3 already receive the article's frozen structure definition, so the page-type catalog is not sent again.
   if ((stepNumber === 3 || stepNumber === 4) && article.outlineStructure) {
     return resolved.flatMap(item => {
@@ -191,6 +193,32 @@ async function resolveDocuments(stepNumber: number, articleId?: string) {
     });
   }
   return resolved;
+}
+
+/** The Approved Articles index; built once from the stored articles when it does not exist yet. */
+async function approvedIndex(): Promise<ApprovedRef[]> {
+  const saved = await kvGet<ApprovedRef[]>(APPROVED_INDEX_KEY);
+  if (Array.isArray(saved)) return saved;
+  const built = (await kvGetByPrefix('writer:article:')).map(row => approvedRefOf(row.value)).filter((ref): ref is ApprovedRef => Boolean(ref));
+  await kvSet(APPROVED_INDEX_KEY, built).catch(() => {});
+  return built;
+}
+
+/** G2 / G3: Approved Articles of the same structure (else type) as examples. A failure here never blocks the Gate. */
+async function approvedExampleDocs(stepNumber: number, article: Record<string, any>) {
+  const limit = examplesForStep(stepNumber);
+  if (!limit) return [];
+  try {
+    const refs = pickExamples(await approvedIndex(), article, limit);
+    const examples = await Promise.all(refs.map(ref => kvGet<Record<string, any>>(`writer:article:${ref.id}`)));
+    return examples.flatMap((example, index) => {
+      const content = example?.approvedArticle ? exampleContent(example, stepNumber) : '';
+      return content ? [{ role: 'APPROVED_EXAMPLE' as Role, document: { id: `approved-${example!.id}`, name: `Approved Article ${index + 1}`, content, contentHash: `approved-${example!.updatedAt ?? 'current'}` } }] : [];
+    });
+  } catch (error) {
+    console.warn('[approved-examples]', error instanceof Error ? error.message : error);
+    return [];
+  }
 }
 
 const STRUCTURE_CATALOG = /```outline-structures[\s\S]*?```/g;

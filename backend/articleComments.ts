@@ -8,6 +8,9 @@ import crypto from 'node:crypto';
 export interface CommentReply { id: string; body: string; author: string; authorRole: string; createdAt: string }
 export interface ArticleComment {
   id: string
+  /** "revision": the general feedback of a Request Revision, not pinned to a passage. */
+  kind?: 'passage' | 'revision'
+
   quote: string
   prefix: string
   suffix: string
@@ -25,11 +28,12 @@ export interface CommentActor { email: string; role: string }
 const clip = (value: unknown, max: number) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 export function addComment(comments: ArticleComment[] | undefined, input: any, actor: CommentActor, now = new Date().toISOString()): ArticleComment[] {
-  const quote = clip(input?.quote, 1000), body = String(input?.body ?? '').trim().slice(0, 4000);
-  if (!quote) throw new Error('COMMENT_INVALID:Hãy bôi đen một đoạn trong bài trước khi comment.');
+  const kind = input?.kind === 'revision' ? 'revision' : 'passage';
+  const quote = kind === 'revision' ? '' : clip(input?.quote, 1000), body = String(input?.body ?? '').trim().slice(0, 4000);
+  if (kind === 'passage' && !quote) throw new Error('COMMENT_INVALID:Hãy bôi đen một đoạn trong bài trước khi comment.');
   if (!body) throw new Error('COMMENT_INVALID:Nội dung comment đang trống.');
   return [...(comments ?? []), {
-    id: crypto.randomUUID(), quote, prefix: clip(input?.prefix, 80), suffix: clip(input?.suffix, 80), body,
+    id: crypto.randomUUID(), kind, quote, prefix: clip(input?.prefix, 80), suffix: clip(input?.suffix, 80), body,
     author: actor.email, authorRole: actor.role, createdAt: now, readBy: [actor.email], resolvedBy: null, resolvedAt: null,
   }];
 }

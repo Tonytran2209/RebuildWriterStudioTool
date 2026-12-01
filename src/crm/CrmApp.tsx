@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react"
-import type { AppConfig, Article, ContentPlan, ContentPlanItem, DocumentFile, PipelineSettings, WebsiteContentRecord } from "../types"
+import type { AppConfig, Article, ArticleComment, ContentPlan, ContentPlanItem, DocumentFile, PipelineSettings, WebsiteContentRecord } from "../types"
 import type { OutlineStructureSnapshot } from "../../shared/outlineStructures"
 import type { ThemePreference } from "../lib/theme"
 import { useI18n } from "../lib/i18n"
@@ -178,7 +178,7 @@ export default function CrmApp(props: CrmProps) {
 
   let page: ReactNode
   if (a === "objects" && b in OBJ_META) page = <ObjectIndex ctx={ctx} o={b as Obj} />
-  else if (a === "object" && b === "articles") page = <ArticleShow ctx={ctx} id={c} initialTab={new URLSearchParams(query).get("tab") ?? "final"} />
+  else if (a === "object" && b === "articles") page = <ArticleShow key={`${c}?${query}`} ctx={ctx} id={c} initialTab={new URLSearchParams(query).get("tab") ?? "final"} />
   else if (a === "object" && b === "plans") page = <PlanShow ctx={ctx} id={c} />
   else if (a === "object" && b === "batches") page = <BatchShow ctx={ctx} id={c} />
   // Old Storage sub-page address of Website Inventory, kept for bookmarks.
@@ -290,6 +290,8 @@ function BatchChip({ ctx, a }: { ctx: Ctx; a: CrmArticle }) {
   return b ? <a className="rchip" href={`#/object/batches/${enc(b.id)}`} onClick={e => e.stopPropagation()}><I n="stack-2" />Batch {b.idx}</a> : <span className="muted">—</span>
 }
 const PersonChip = ({ n }: { n?: string }) => n ? <span className="rchip"><Av name={n} round />{n}</span> : null
+/** Human review result tagged with the account that recorded it (demo: humanTag + person chip). */
+const HumanBy = ({ a }: { a: CrmArticle }) => <span style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}><HumanTag h={a.human.status} />{a.human.status !== "not" && <PersonChip n={person(a.human.reviewer)} />}</span>
 
 /* ─── object index (table / kanban) ────────────────────────────────────── */
 
@@ -338,7 +340,7 @@ function fieldsFor(ctx: Ctx, o: Obj, ago: (d?: string | null) => string, tr: (vi
     { key: "planId", label: "Content Plan", icon: "list-details", render: (r: CrmArticle) => <PlanChip ctx={ctx} id={r.planId} /> },
     { key: "batch", label: "Batch", icon: "stack-2", render: (r: CrmArticle) => <BatchChip ctx={ctx} a={r} /> },
     { key: "reviewer", label: "Reviewer", icon: "user-circle", render: (r: CrmArticle) => <PersonChip n={person(r.human.reviewer)} /> },
-    { key: "approvedArticle", label: "Approved Article", icon: "star", render: (r: CrmArticle) => r.a.approvedArticle ? <Tag c="yellow">Yes</Tag> : <Tag c="gray">No</Tag> },
+    { key: "approvedArticle", label: "Approved Article", icon: "star", render: (r: CrmArticle) => r.a.approvedArticle ? <span title={`${tr("Gắn bởi", "Tagged by")} ${r.a.approvedArticle.by}`} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><Tag c="yellow">Yes</Tag><PersonChip n={person(r.a.approvedArticle.by)} /></span> : <Tag c="gray">No</Tag>, sortVal: (r: CrmArticle) => r.a.approvedArticle?.at ?? "" },
   ]
   if (o === "website") return [
     { key: "name", label: "Page", icon: "abc", text: (r: WebsiteContentRecord) => r.title || r.url },
@@ -611,7 +613,7 @@ function ArticleShow({ ctx, id, initialTab }: { ctx: Ctx; id: string; initialTab
       <Frow icon="git-merge" label="Gate"><GateTag a={a} /></Frow>
       {a.status === "failed" && <Frow icon="alert-triangle" label="Fail reason"><span className="ell" style={{ color: "var(--danger)" }} title={a.failReason}>{a.failReason}</span></Frow>}
       <Frow icon="gauge" label="AI score">{a.score != null && <><ScoreTag s={a.score} t={ctx.settings.threshold} /><span className="muted" style={{ color: "var(--f3)" }}>&nbsp;/ {tr("ngưỡng", "threshold")} {ctx.settings.threshold}%</span></>}</Frow>
-      <Frow icon="user-check" label="Human review">{a.status === "completed" ? <HumanTag h={a.human.status} /> : <span className="empty">—</span>}</Frow>
+      <Frow icon="user-check" label="Human review">{a.status === "completed" ? <HumanBy a={a} /> : <span className="empty">—</span>}</Frow>
       <Frow icon="category" label="Type"><TypeTag a={a} /></Frow>
       <Frow icon="key" label="Keyword">{a.keyword && <span className="ell" title={a.keyword}>{a.keyword}</span>}</Frow>
       <Frow icon="list-details" label="Content Plan"><PlanChip ctx={ctx} id={a.planId} /></Frow>
@@ -964,15 +966,26 @@ function ReviewPanel({ ctx, id }: { ctx: Ctx; id: string }) {
   const { tr } = useI18n()
   const ago = useAgo()
   const [comment, setComment] = useState("")
+  const [threads, setThreads] = useState<ArticleComment[]>([])
+  useEffect(() => { let alive = true; void db.listArticleComments(id).then(list => { if (alive) setThreads(list) }).catch(() => {}); return () => { alive = false } }, [id])
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { markUnsaved("review-comment", Boolean(comment.trim())); return () => markUnsaved("review-comment", false) }, [comment])
   const a = ctx.list.find(x => x.id === id)
   if (!a) return null
   const checks = a.a.qualityReport?.checks ?? [], failed = checks.filter(c => c.status === "fail")
+  const open = threads.filter(c => !c.resolvedAt), openPassages = open.filter(c => c.kind !== "revision")
+  // Request Revision needs feedback: a note here, or comments already pinned to passages of the article.
   const save = async (status: "approved" | "needs_revision", eventTimeStamp: number) => {
-    if (status === "needs_revision" && !comment.trim()) { toast(tr("Cần nhập nhận xét cho Request Revision", "A comment is required for Request Revision")); ref.current?.focus(); return }
-    const ok = await trackHandoff(eventTimeStamp, () => ctx.onUpdateArticle(a.id, { humanReview: { status, comment: comment.trim() || (status === "approved" ? tr("Đạt.", "Approved.") : undefined), reviewer: ctx.user.email, reviewedAt: new Date().toISOString() } }))
-    if (ok) { markUnsaved("review-comment", false); ctx.setPanel(null); toast(status === "approved" ? tr("Đã duyệt bài", "Approved") : tr("Đã yêu cầu sửa. Mở bài › Chế độ thủ công › Mở lại bài để sửa.", "Revision requested. Open the article › Manual mode › Reopen to edit.")) }
+    const note = comment.trim()
+    if (status === "needs_revision" && !note && !openPassages.length) { toast(tr("Nhập nhận xét, hoặc comment trên đoạn văn ở tab Final Article trước khi Request Revision", "Write a note, or comment on passages in Final Article, before Request Revision")); ref.current?.focus(); return }
+    if (status === "approved" && open.length && !window.confirm(tr(`Bài còn ${open.length} comment chưa giải quyết. Vẫn duyệt?`, `${open.length} comments are still open. Approve anyway?`))) return
+    const summary = note || (status === "approved" ? tr("Đạt.", "Approved.") : tr(`Xem ${openPassages.length} comment trên bài.`, `See ${openPassages.length} comments on the article.`))
+    const ok = await trackHandoff(eventTimeStamp, () => ctx.onUpdateArticle(a.id, { humanReview: { status, comment: summary, reviewer: ctx.user.email, reviewedAt: new Date().toISOString() } }))
+    if (!ok) return
+    // The revision note joins the article's comment threads, where the writer replies and resolves it.
+    if (status === "needs_revision" && note) await db.addArticleComment(a.id, { kind: "revision", body: note }).catch(toastErr)
+    markUnsaved("review-comment", false); ctx.setPanel(null)
+    toast(status === "approved" ? tr("Đã duyệt bài", "Approved") : tr("Đã yêu cầu sửa. Feedback nằm trong Comments của tab Final Article.", "Revision requested. The feedback is in Final Article › Comments."))
   }
   const markApproved = async (eventTimeStamp: number) => {
     const next = a.a.approvedArticle ? null : { by: ctx.user.email, at: new Date().toISOString() }
@@ -983,17 +996,24 @@ function ReviewPanel({ ctx, id }: { ctx: Ctx; id: string }) {
     <div className="fields" style={{ paddingTop: 0 }}>
       <div className="frow"><div className="flabel"><I n="gauge" />AI score</div><div className="fval"><ScoreTag s={a.score} t={ctx.settings.threshold} />&nbsp;<span style={{ color: "var(--f3)" }}>{checks.filter(c => c.status === "pass").length}/{checks.length}</span></div></div>
       {QC_GROUPS.filter(g => checks.some(c => qcGroupOf(c.id) === g.key)).map(g => { const it = checks.filter(c => qcGroupOf(c.id) === g.key), ok = it.filter(c => c.status === "pass").length; return <div key={g.key} className="frow"><div className="flabel"><I n="list-check" />{tr(g.vi, g.en)}</div><div className="fval"><Tag c={ok === it.length ? "green" : "orange"}>{qcGroupScore(it)}%</Tag>&nbsp;<span style={{ color: "var(--f3)" }}>{ok}/{it.length}</span></div></div> })}
-      <div className="frow"><div className="flabel"><I n="user-check" />Human review</div><div className="fval"><HumanTag h={a.human.status} />{a.human.reviewer && <>&nbsp;<span style={{ color: "var(--f3)" }}>{person(a.human.reviewer)}</span></>}</div></div>
+      <div className="frow"><div className="flabel"><I n="user-check" />Human review</div><div className="fval"><HumanBy a={a} />{a.human.at && <span style={{ color: "var(--f3)" }}>&nbsp;· {ago(a.human.at)}</span>}</div></div>
       <div className="frow"><div className="flabel"><I n="list-details" />Content Plan</div><div className="fval"><PlanChip ctx={ctx} id={a.planId} /></div></div>
     </div>
     {failed.length > 0 && <><div className="fsec"><I n="x" />&nbsp;{tr("Tiêu chí chưa đạt", "Criteria not met")}</div>{failed.map(c => <div key={c.id} className="list-row" style={{ height: "auto", padding: "8px 12px", cursor: "default" }}><span className="grow" style={{ whiteSpace: "normal" }}><b style={{ fontWeight: 500 }}>{tr(QC_LABELS_VI[c.id] ?? c.label, c.label)}</b><br /><span style={{ color: "var(--f3)" }}>{c.reason}</span></span><Tag c="red">Fail</Tag></div>)}</>}
     {a.human.comment && <><div className="fsec"><I n="message-2" />&nbsp;{tr("Nhận xét trước", "Previous comment")}</div><div className="note-card" style={{ height: "auto", cursor: "default" }}><p>{a.human.comment}</p><div className="meta">{person(a.human.reviewer)} · {ago(a.human.at)}</div></div></>}
+    <div className="fsec"><I n="message-circle" />&nbsp;{tr("Comment trên bài", "Comments on the article")}<span style={{ marginLeft: "auto", color: "var(--f3)", fontWeight: 400 }}>{open.length} {tr("mở", "open")} · {threads.length - open.length} {tr("đã giải quyết", "resolved")}</span></div>
+    {open.slice(-3).reverse().map(c => <div key={c.id} className="note-card" style={{ height: "auto", cursor: "pointer", marginBottom: 6 }} onClick={() => { if (confirmDiscard()) { ctx.setPanel(null); go(`#/object/articles/${enc(a.id)}?tab=final`) } }}>
+      {c.kind === "revision" ? <div><Tag c="orange">Request Revision</Tag></div> : <p style={{ color: "var(--f3)", flex: "none" }}>“{c.quote.length > 90 ? c.quote.slice(0, 90) + "…" : c.quote}”</p>}
+      <p style={{ flex: "none" }}>{c.body}</p>
+      <div className="meta"><PersonChip n={person(c.author)} /> · {ago(c.createdAt)}{c.replies?.length ? ` · ${c.replies.length} ${tr("trả lời", "replies")}` : ""}</div>
+    </div>)}
+    <button className="btn" style={{ marginTop: 4 }} onClick={() => { if (confirmDiscard()) { ctx.setPanel(null); go(`#/object/articles/${enc(a.id)}?tab=final`) } }}><I n="message-plus" />{tr("Mở Final Article để comment theo đoạn", "Open Final Article to comment on passages")}</button>
     <details style={{ marginTop: 12 }}><summary style={{ cursor: "pointer", color: "var(--f2)" }}>{tr("Xem bài", "Read article")}</summary><article className="crm-draft" style={{ marginTop: 8 }} dangerouslySetInnerHTML={{ __html: markdownToHtml(readable(a.a.draft)) }} /></details>
     <div style={{ borderTop: "1px solid var(--b2)", margin: "16px 0 12px" }} />
-    <textarea ref={ref} aria-label={tr("Nhận xét", "Comment")} style={{ minHeight: 110 }} value={comment} onChange={e => setComment(e.target.value)} placeholder={tr("Nhận xét (bắt buộc khi Request Revision)…", "Comment (required for Request Revision)…")} />
+    <textarea ref={ref} aria-label={tr("Nhận xét", "Comment")} style={{ minHeight: 110 }} value={comment} onChange={e => setComment(e.target.value)} placeholder={tr("Nhận xét chung (Request Revision cần nhận xét này hoặc comment trên đoạn văn)…", "General note (Request Revision needs this or passage comments)…")} />
     <div style={{ display: "flex", gap: 6, marginTop: 8 }}><button className="btn primary" onClick={e => void save("approved", e.timeStamp)}><I n="check" />Approve</button><button className="btn" onClick={e => void save("needs_revision", e.timeStamp)}><I n="message-2" />Request Revision</button></div>
-    {ctx.can("approveArticles") && <div className="box" style={{ marginTop: 12 }}><div className="box-row"><div className="grow">Approved Article<div className="s">{tr("Đánh dấu bài mẫu (chưa nạp vào G2/G3)", "Mark as an example (not yet fed to G2/G3)")}</div></div><button role="switch" aria-checked={Boolean(a.a.approvedArticle)} aria-label="Approved Article" className={`toggle${a.a.approvedArticle ? " on" : ""}`} onClick={e => void markApproved(e.timeStamp)} /></div></div>}
-    <p style={{ color: "var(--f4)", fontSize: 12 }}>{tr("Request Revision chỉ ghi lại feedback, không gửi bài lại cho AI.", "Request Revision only records feedback; it does not send the article back to the AI.")}</p>
+    {ctx.can("approveArticles") && <div className="box" style={{ marginTop: 12 }}><div className="box-row"><div className="grow">Approved Article<div className="s">{tr("Dùng làm mẫu cho G2/G3 (cùng cấu trúc outline, nếu không có thì cùng loại bài)", "Used as a G2/G3 example (same outline structure, else same article type)")}{a.a.approvedArticle && <> · {tr("gắn bởi", "tagged by")} {person(a.a.approvedArticle.by)} · {ago(a.a.approvedArticle.at)}</>}</div></div><button role="switch" aria-checked={Boolean(a.a.approvedArticle)} aria-label="Approved Article" className={`toggle${a.a.approvedArticle ? " on" : ""}`} onClick={e => void markApproved(e.timeStamp)} /></div></div>}
+    <p style={{ color: "var(--f4)", fontSize: 12 }}>{tr("Request Revision ghi feedback và đưa nhận xét chung vào Comments của bài để người sửa trả lời / giải quyết; không gửi bài lại cho AI.", "Request Revision records feedback and adds the note to the article's Comments for the writer to reply to and resolve; it does not send the article back to the AI.")}</p>
     {a.human.status === "revision" && ctx.can("manual") && <button className="btn" onClick={() => { if (confirmDiscard()) { ctx.setPanel(null); go(`#/object/articles/${enc(a.id)}?tab=manual`) } }}><I n="adjustments" />{tr("Sửa trong Chế độ thủ công (Mở lại bài)", "Fix in Manual mode (Reopen)")}</button>}
   </SidePanel>
 }

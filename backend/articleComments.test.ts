@@ -35,3 +35,10 @@ test('article comments: replies reopen the thread as unread for others; only the
   assert.throws(() => removeReply(list, id, rid, writer), /người viết/)
   assert.equal(removeReply(list, id, rid, admin)[0].replies?.length, 0)
 })
+
+test('article comments: a Request Revision note is a general comment without a passage', () => {
+  const list = addComment([], { kind: 'revision', quote: 'ignored', body: 'Sapo needs a cost line' }, reviewer)
+  assert.equal(list[0].kind, 'revision')
+  assert.equal(list[0].quote, '')
+  assert.equal(addComment([], { quote: 'q', body: 'b' }, writer)[0].kind, 'passage')
+})
