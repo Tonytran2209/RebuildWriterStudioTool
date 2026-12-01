@@ -4718,16 +4718,17 @@ app.put("/api/articles/:id", async (req, res) => {
         if (!existing)
           existing = (await loadArticles()).find((item) => item.id === id)
         if (!existing) throw new Error("Bài viết không tồn tại trong Supabase.")
+        // Set by their own routes / by the server: dropped before any check, so sending them never blocks a save.
+        const { comments: _commentsHaveTheirOwnRoutes, manualDraftEdit: _setByTheServer, ...fields } = updates
         if (isArticleCompleted(existing)) {
-          const fields = Object.keys(updates)
+          const keys = Object.keys(fields)
           const reopening = updates.status === "review" && updates.completedAt === null &&
-            fields.every(field => field === "status" || field === "completedAt")
+            keys.every(field => field === "status" || field === "completedAt")
           // Human review and the Approved Article flag judge the finished text, so they may be recorded after completion.
           // A person may also polish the final text by hand (Final Article › Edit).
-          if (!reopening && fields.some(field => field !== "currentStep" && field !== "aiUsageByStep" && field !== "humanReview" && field !== "approvedArticle" && field !== "draft"))
+          if (!reopening && keys.some(field => field !== "currentStep" && field !== "aiUsageByStep" && field !== "humanReview" && field !== "approvedArticle" && field !== "draft"))
             throw new Error("ARTICLE_COMPLETED:Hãy mở lại bài viết trước khi chỉnh sửa.")
         }
-        const { comments: _commentsHaveTheirOwnRoutes, manualDraftEdit: _setByTheServer, ...fields } = updates
         const next = {
           ...existing,
           ...fields,

@@ -463,7 +463,7 @@
 .crm .ti-loader-2{display:inline-block;animation:crm-spin 1s linear infinite}
 @media (prefers-reduced-motion:reduce){.crm .ti-loader-2{animation:none}}
 /* Final Article: hand edit + comments pinned to passages */
-.crm .final-wrap{position:relative;display:grid;grid-template-columns:minmax(0,720px) 300px;gap:24px;align-items:start}
+.crm .final-wrap{position:relative;display:grid;grid-template-columns:minmax(0,720px) 300px minmax(0,1fr);column-gap:24px;row-gap:16px;align-items:start}
 .crm .final-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:16px;font-size:12px}
 .crm .final-edit{width:100%;min-height:70vh;padding:12px;border:1px solid var(--b2);border-radius:6px;background:var(--bg1);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.6;resize:vertical}
 .crm .final-add{position:absolute;left:0;z-index:5;box-shadow:0 2px 8px rgba(0,0,0,.15)}
@@ -481,7 +481,8 @@
 .crm .cmt textarea{width:100%;border:1px solid var(--b2);border-radius:4px;padding:6px;background:var(--bg0, transparent);resize:vertical}
 .crm .cmt-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 @media (max-width:1100px){.crm .final-wrap{grid-template-columns:minmax(0,1fr)}.crm .final-side{position:static;max-height:none}}
-.crm .rte-bar{position:sticky;top:0;z-index:4;background:var(--bg0, var(--bg1));padding:6px 0;border-bottom:1px solid var(--b2)}
+/* Cancels .tab-body padding (24px) so the bar sits flush under the tab bar and stays there while scrolling. */
+.crm .rte-bar{grid-column:1/-1;position:sticky;top:-24px;z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:-24px -24px 0;padding:6px 24px;background:var(--bg1);border-bottom:1px solid var(--b2);box-shadow:0 1px 3px rgba(0,0,0,.04)}
 .crm .rte-bar select{height:28px;border:1px solid var(--b2);border-radius:4px;background:var(--bg1);padding:0 6px}
 .crm .rte{outline:none;border:1px solid var(--b2);border-radius:6px;padding:16px 20px;min-height:60vh;background:var(--bg1)}
 .crm .rte:focus{border-color:var(--accent)}

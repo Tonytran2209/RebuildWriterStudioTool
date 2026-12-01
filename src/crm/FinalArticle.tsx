@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react"
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react"
 import type { Article, ArticleComment, CommentReply } from "../types"
 import { useI18n } from "../lib/i18n"
 import * as db from "../lib/db"
@@ -112,7 +112,7 @@ const ArticleView = memo(function ArticleView({ html, anchors, comments, active,
 })
 
 /** Google-Docs-style editing of the rendered article; Save turns the edited HTML back into Markdown. */
-function RichEditor({ draft, articleId, saving, onSave, onCancel }: { draft: string; articleId: string; saving: boolean; onSave: (markdown: string, eventTimeStamp: number) => void; onCancel: () => void }) {
+function RichEditor({ draft, articleId, header, saving, onSave, onCancel }: { draft: string; articleId: string; header: ReactNode; saving: boolean; onSave: (markdown: string, eventTimeStamp: number) => void; onCancel: () => void }) {
   const { tr } = useI18n()
   const ed = useRef<HTMLDivElement>(null)
   const [dirty, setDirty] = useState(false)
@@ -141,7 +141,7 @@ function RichEditor({ draft, articleId, saving, onSave, onCancel }: { draft: str
   const tool = (icon: string, label: string, run: () => void) =>
     <button key={label} type="button" className="icon-btn" title={label} aria-label={label} onMouseDown={e => e.preventDefault()} onClick={run}><I n={icon} /></button>
   return <>
-    <div className="final-bar rte-bar" role="toolbar" aria-label={tr("Định dạng", "Formatting")}>
+    <div className="rte-bar" role="toolbar" aria-label={tr("Định dạng", "Formatting")}>
       <select aria-label={tr("Kiểu đoạn", "Block style")} defaultValue="" onMouseDown={e => e.stopPropagation()} onChange={e => { cmd("formatBlock", e.target.value); e.target.value = "" }}>
         <option value="" disabled>{tr("Kiểu đoạn", "Style")}</option>
         <option value="p">{tr("Đoạn văn", "Paragraph")}</option>
@@ -161,9 +161,12 @@ function RichEditor({ draft, articleId, saving, onSave, onCancel }: { draft: str
         <button className="btn primary" disabled={saving || !dirty} onClick={e => save(e.timeStamp)}><I n="device-floppy" />{saving ? tr("Đang lưu…", "Saving…") : tr("Lưu", "Save")}</button>
       </span>
     </div>
-    <div ref={ed} className="crm-draft rte" contentEditable suppressContentEditableWarning spellCheck
-      onInput={() => setDirty(true)}
-      onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (dirty) save(e.timeStamp) } }} />
+    <div className="final-main">
+      {header}
+      <div ref={ed} className="crm-draft rte" contentEditable suppressContentEditableWarning spellCheck
+        onInput={() => setDirty(true)}
+        onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (dirty) save(e.timeStamp) } }} />
+    </div>
   </>
 }
 
@@ -294,23 +297,23 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
 
   const open = comments.filter(c => !c.resolvedAt).length
   const unread = comments.filter(c => !c.resolvedAt && !c.readBy?.includes(me.email)).length
+  const meta = <div className="box" style={{ marginBottom: 12 }}>
+    <div className="box-row"><div className="grow"><div className="s">Meta title · {h1.length} chars</div>{h1}</div></div>
+  </div>
   return <div className="final-wrap">
-    <div className="final-main">
-      <div className="box" style={{ marginBottom: 12 }}>
-        <div className="box-row"><div className="grow"><div className="s">Meta title · {h1.length} chars</div>{h1}</div></div>
-      </div>
-      {editing
-        ? <RichEditor draft={draft} articleId={article.id} saving={saving} onSave={(md, t) => void save(md, t)} onCancel={() => setEditing(false)} />
-        : <>
-          <div className="final-bar">
-            {canEdit && <button className="btn" onClick={() => { setPending(null); setEditing(true) }}><I n="pencil" />{tr("Sửa bài", "Edit")}</button>}
-            <span className="muted">{tr("Bôi đen một đoạn để comment", "Select a passage to comment")}</span>
-            {article.manualDraftEdit && <span className="muted" style={{ marginLeft: "auto" }}>{tr("Sửa tay bởi", "Edited by")} {person(article.manualDraftEdit.by)} · {ago(article.manualDraftEdit.at)}</span>}
-          </div>
-          <ArticleView html={html} anchors={anchors} comments={visible} active={active} onSelect={setPending} onMarkClick={onMarkClick} onMissing={setMissing} />
-        </>}
-      {pending && !editing && <button className="btn primary final-add" style={{ top: pending.top - 36 }} onMouseDown={e => e.preventDefault()} onClick={() => { setComposing(pending); setPending(null) }}><I n="message-plus" />Comment</button>}
-    </div>
+    {editing
+      // The toolbar spans the whole tab and sticks right under the tab bar while the article scrolls.
+      ? <RichEditor draft={draft} articleId={article.id} header={meta} saving={saving} onSave={(md, t) => void save(md, t)} onCancel={() => setEditing(false)} />
+      : <div className="final-main">
+        {meta}
+        <div className="final-bar">
+          {canEdit && <button className="btn" onClick={() => { setPending(null); setEditing(true) }}><I n="pencil" />{tr("Sửa bài", "Edit")}</button>}
+          <span className="muted">{tr("Bôi đen một đoạn để comment", "Select a passage to comment")}</span>
+          {article.manualDraftEdit && <span className="muted" style={{ marginLeft: "auto" }}>{tr("Sửa tay bởi", "Edited by")} {person(article.manualDraftEdit.by)} · {ago(article.manualDraftEdit.at)}</span>}
+        </div>
+        <ArticleView html={html} anchors={anchors} comments={visible} active={active} onSelect={setPending} onMarkClick={onMarkClick} onMissing={setMissing} />
+        {pending && <button className="btn primary final-add" style={{ top: pending.top - 36 }} onMouseDown={e => e.preventDefault()} onClick={() => { setComposing(pending); setPending(null) }}><I n="message-plus" />Comment</button>}
+      </div>}
     <aside className="final-side">
       <div className="final-side-head"><b>Comments</b><span className="muted">{open} {tr("mở", "open")}{unread ? ` · ${unread} ${tr("chưa đọc", "unread")}` : ""}</span>
         <label className="muted" style={{ marginLeft: "auto" }}><input type="checkbox" checked={showResolved} onChange={e => setShowResolved(e.target.checked)} /> {tr("Hiện đã giải quyết", "Show resolved")}</label></div>
