@@ -155,7 +155,18 @@ export function GateReviewBox({ article, step }: { article: Article; step: 2 | 3
   const passed = review.checks.length - issues.length
   // Outline ids ("batch-section-17") read as the section's heading.
   const headingOf = (id: string) => article.outline?.find(sec => sec.id === id)?.heading
-  const named = (text: string) => text.replace(/batch-section-\d+/g, id => headingOf(id) ? `“${headingOf(id)}”` : id)
+  // "batch-section-22.notes" reads as “Heading” (notes); an unknown id stays as written.
+  const named = (text: string) => text.replace(/(batch-section-\d+)(?:\.(\w+))?/g, (all, id, part) => headingOf(id) ? `“${headingOf(id)}”${part ? ` (${part})` : ""}` : all)
+  /** "batch-section-22.heading; batch-section-22.notes, intro" → one chip per section (with the parts named) plus other places as written. */
+  const placesOf = (location?: string) => {
+    const sections = new Map<string, Set<string>>(), other: string[] = []
+    for (const token of (location ?? "").split(/[,;]\s*/).map(t => t.trim()).filter(Boolean)) {
+      const m = token.match(/^(batch-section-\d+)(?:\.(\w+))?$/)
+      if (m) { const parts = sections.get(m[1]) ?? new Set<string>(); if (m[2]) parts.add(m[2]); sections.set(m[1], parts) }
+      else if (!other.includes(token)) other.push(token)
+    }
+    return [...[...sections].map(([id, parts]) => ({ key: id, label: headingOf(id) ?? id, parts: [...parts], title: id })), ...other.map(t => ({ key: t, label: named(t), parts: [] as string[], title: t }))]
+  }
   const statusTag = { fail: ["red", "FAIL"], warning: ["orange", "WARN"], pass: ["green", "PASS"], note: ["gray", tr("Ghi chú", "Note")] } as const
   return <div className="box" style={{ margin: "8px 0" }}>
     <div className="box-row" style={{ flexWrap: "wrap" }}>
@@ -168,7 +179,7 @@ export function GateReviewBox({ article, step }: { article: Article; step: 2 | 3
     {issues.map((check, i) => {
       const findings = splitFindings(check.reason)
       const open = findings.filter(f => f.status !== "pass"), ok = findings.filter(f => f.status === "pass")
-      const locations = (check.location ?? "").split(/,\s*/).filter(Boolean)
+      const locations = placesOf(check.location)
       return <div key={i} className="box-row rv-block">
         <div className="rv-head"><span className={`tag t-${check.status === "fail" ? "red" : "orange"}`}>{check.status === "fail" ? "FAIL" : "WARN"}</span><b className="grow">{check.item}</b></div>
         <ul className="rv-findings">{open.map((f, j) => <li key={j}>
@@ -178,7 +189,7 @@ export function GateReviewBox({ article, step }: { article: Article; step: 2 | 3
         {ok.length > 0 && <details className="rv-pass"><summary>{ok.length} {tr("ý đạt", "passing points")}</summary>
           <ul className="rv-findings">{ok.map((f, j) => <li key={j}><span className="tag t-green">PASS</span><span className="grow">{f.ref && <span className="rchip plain rv-ref">{f.ref}</span>}<Quoted text={named(f.text)} /></span></li>)}</ul>
         </details>}
-        {locations.length > 0 && <div className="spec-chips"><span className="s">{tr("Vị trí", "Where")}:</span>{locations.map(loc => <span key={loc} className="rchip" title={loc}><I n="list-tree" />{headingOf(loc) ?? loc}</span>)}</div>}
+        {locations.length > 0 && <div className="spec-chips"><span className="s">{tr("Vị trí", "Where")}:</span>{locations.map(loc => <span key={loc.key} className="rchip" title={loc.title}><I n="list-tree" />{loc.label}{loc.parts.length > 0 && <span className="s">&nbsp;· {loc.parts.join(", ")}</span>}</span>)}</div>}
       </div>
     })}
   </div>
