@@ -22,6 +22,9 @@ const auth = (clis = 'codex') => ({ authorization: `Bearer ${TOKEN}`, 'x-runner-
 test('model ids map to a CLI and its model', () => {
   assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-sonnet'), { cli: 'claude', model: 'sonnet' })
   assert.deepEqual(runnerTarget('codex-cli', 'codex-cli'), { cli: 'codex' })
+  assert.deepEqual(runnerTarget('codex-cli', 'codex-cli-gpt-6.2-sol'), { cli: 'codex', model: 'gpt-6.2-sol' })
+  assert.deepEqual(runnerTarget('codex-cli', 'codex-cli-gpt-6.1-sol'), { cli: 'codex', model: 'gpt-6.1-sol' })
+  assert.deepEqual(runnerTarget('codex-cli', 'codex-cli-gpt-6-luna'), { cli: 'codex', model: 'gpt-6-luna' })
   assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-opus'), { cli: 'claude', model: 'opus' })
   assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-opus-5-5-low'), { cli: 'claude', model: 'claude-opus-5-5', effort: 'low' })
   assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-opus-5-5-medium'), { cli: 'claude', model: 'claude-opus-5-5', effort: 'medium' })

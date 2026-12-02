@@ -43,6 +43,10 @@ export const DEFAULT_MODELS: AIModel[] = [
   { id: 'claude-cli-opus-5-5-medium', name: 'Claude Opus 5.5 · Medium (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận Medium: cân bằng tốc độ và độ kỹ.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
   { id: 'claude-cli-opus-5-5-high', name: 'Claude Opus 5.5 · High (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận High: kỹ nhất, chậm nhất, tốn hạn mức gói nhiều nhất.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
   { id: 'codex-cli', name: 'Codex (Mac CLI)', provider: 'codex-cli', description: 'Codex CLI trên máy Mac qua local runner (model mặc định của Codex); dùng gói ChatGPT của bạn.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
+  // A fixed Codex model (`codex exec -m <id>`, ids from `codex debug models`); each keeps Codex's default reasoning level.
+  { id: 'codex-cli-gpt-6.2-sol', name: 'Codex · GPT-6.2 Sol (Mac CLI)', provider: 'codex-cli', description: 'GPT-6.2 Sol qua Codex CLI: model chính, nhanh, dùng cho phần lớn việc viết và duyệt.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
+  { id: 'codex-cli-gpt-6.1-sol', name: 'Codex · GPT-6.1 Sol (Mac CLI)', provider: 'codex-cli', description: 'GPT-6.1 Sol qua Codex CLI: thế hệ trước của Sol, dùng khi muốn so sánh hoặc dự phòng.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
+  { id: 'codex-cli-gpt-6-luna', name: 'Codex · GPT-6 Luna (Mac CLI)', provider: 'codex-cli', description: 'GPT-6 Luna qua Codex CLI: nhanh, nhẹ hạn mức gói nhất, hợp với phân loại và tác vụ dễ.', enabled: false, contextWindow: 'CLI', speed: 'fast' },
 ];
 
 /** Retired or superseded catalog ids → successor, so a gate never loses its model when the catalog changes. */
