@@ -88,3 +88,9 @@ export async function researchSeoKeywords(seeds: string[], keywordCount = 10, mo
   if (unique.length !== requestedCount) throw new Error(`Web search chỉ trả về ${unique.length}/${requestedCount} keyword có nguồn hợp lệ; pipeline dừng để tránh kết quả thiếu căn cứ.`);
   return { keywords: unique, seedKeywords: cleanSeeds, location, language, researchedAt, usage };
 }
+
+/** Log sources of a web-research call (SEO keywords): "Seed · <keyword>" entries, then the distinct URLs it cited. */
+export function webResearchTraceSources(seeds: string[], keywords: any[] | undefined) {
+  const urls = [...new Set((keywords ?? []).flatMap((item: any) => Array.isArray(item?.sources) ? item.sources.map(String) : []))]
+  return { sources: [...seeds.map((seed) => `Seed · ${seed}`), ...urls].slice(0, 30), rules: ["Web search only · United States · English"] }
+}

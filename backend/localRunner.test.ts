@@ -153,3 +153,10 @@ test('restart from Settings: only a supervised online runner gets it, and it cle
     delete process.env.LOCAL_RUNNER_TOKEN
   }
 })
+
+test('SEO research log lists its seed keywords and the pages web search cited', async () => {
+  const { webResearchTraceSources } = await import('./seoResearch.ts')
+  const trace = webResearchTraceSources(['medical animation', '3d'], [{ sources: ['https://a.com/x', 'https://b.com'] }, { sources: ['https://a.com/x'] }, {}])
+  assert.deepEqual(trace.sources, ['Seed · medical animation', 'Seed · 3d', 'https://a.com/x', 'https://b.com'])
+  assert.equal(trace.rules.length, 1)
+})

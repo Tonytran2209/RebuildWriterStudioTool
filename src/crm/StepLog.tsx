@@ -103,7 +103,14 @@ function Call({ c, start }: { c: AICallUsage; start: number }) {
   const { tr } = useI18n()
   const offset = Number.isFinite(start) ? `+${dur(Date.parse(c.calledAt) - start)}` : clock(c.calledAt)
   const kv = (label: string, value: ReactNode) => <><dt>{label}</dt><dd>{value}</dd></>
-  const list = (items?: string[]) => items?.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{items.map(x => <span key={x} className="rchip">{x}</span>)}</span> : <span style={{ color: "var(--f4)" }}>—</span>
+  // Web pages (SEO research, competitor analysis) open in a new tab; the chip shows the site and path.
+  const chip = (x: string) => {
+    if (!/^https?:\/\//.test(x)) return <span key={x} className="rchip">{x}</span>
+    let short = x
+    try { const u = new URL(x); short = `${u.hostname.replace(/^www\./, "")}${u.pathname.length > 1 ? u.pathname : ""}` } catch { /* keep the raw text */ }
+    return <a key={x} className="rchip" href={x} target="_blank" rel="noreferrer" title={x} style={{ maxWidth: 320, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "inline-block" }}><I n="world" />{short}</a>
+  }
+  const list = (items?: string[]) => items?.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{items.map(chip)}</span> : <span style={{ color: "var(--f4)" }}>—</span>
   return <details className="plog-call plog-in">
     <summary><span className="t" style={{ color: "var(--f4)", fontVariantNumeric: "tabular-nums" }}>{offset}</span><span className="tag t-gray">{c.purpose || "generation"}</span><span className="grow" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.model}</span>
       <span className="plog-meta">{tok(c.totalTokens)} tok · {c.cacheHit ? "cache" : c.costUsd == null ? "$ N/A" : `$${c.costUsd.toFixed(4)}`}{c.durationMs ? ` · ${dur(c.durationMs)}` : ""}</span><I n="chevron-down" s={{ color: "var(--f4)" }} />

@@ -53,7 +53,7 @@ import { extractDocumentText } from "./documentParser.ts"
 import { extractStructuredSections } from "./documentStructure.ts"
 import { resolveStepContext } from "./stepContext.ts"
 import { compileBackendWorkflowRules } from "./workflowRules.ts"
-import { researchSeoKeywords, seoResearchConfigured } from "./seoResearch.ts"
+import { researchSeoKeywords, seoResearchConfigured, webResearchTraceSources } from "./seoResearch.ts"
 import { jsonrepair } from "jsonrepair"
 import { resolveArticleProjection } from "./articleProjection.ts"
 import { runGateDocumentsMigration } from "./gateMigration.ts"
@@ -2162,7 +2162,8 @@ async function runBatchArticle(
         "Then across all pages: commonSections (topics most pages cover), contentGaps (what readers need that the pages miss or cover thinly), entities, questions readers ask that the pages raise or leave unanswered, and formats (tables, FAQs, examples, calculators…). Do not invent facts about the pages.",
         `PAGES: ${JSON.stringify(readable.map(({ url, title, headings, wordCount, text }) => ({ url, title, wordCount, headings, text })))}`,
       ].join("\n\n"), true, 4000, competitorAnalysisJsonSchema, "recovery", { skipDocumentContext: true })
-      responses.push(response)
+      // Its documents are the competitor pages read for it, not Storage files.
+      responses.push({ ...response, trace: response.trace ? { ...response.trace, sources: readable.map((page) => page.url).slice(0, 30) } : response.trace })
       const parsed = parseJsonObject(response.content)
       const byUrl = new Map((Array.isArray(parsed.pages) ? parsed.pages : []).map((page: any) => [String(page?.url ?? ""), page]))
       const list = (value: unknown, max: number) => (Array.isArray(value) ? value : []).map(String).map((item) => item.trim().slice(0, 300)).filter(Boolean).slice(0, max)
@@ -2329,7 +2330,8 @@ async function runBatchArticle(
             cacheHit: false,
             callPurpose: "seo-research",
             durationMs: Date.now() - seoStartedAt,
-            trace: aiCallTrace(`SEO keyword research (${keywordCount} keywords) for: ${seeds.join(", ")}`, (seoResearch.keywords ?? []).map((item: any) => item.keyword ?? item).join(", "), null, []),
+            // No Storage document goes into this call: its sources are the seed keywords and the pages web search found.
+            trace: { ...aiCallTrace(`SEO keyword research (${keywordCount} keywords) for: ${seeds.join(", ")}`, (seoResearch.keywords ?? []).map((item: any) => item.keyword ?? item).join(", "), null, []), ...webResearchTraceSources(seeds, seoResearch.keywords) },
           })
           await kvSet(seoKey, seoResearch)
           article = await saveStepCheckpoint(article, {
