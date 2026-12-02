@@ -5243,7 +5243,7 @@ async function processWebsiteInventoryUrl(url: string, summarize = true, provide
                 prompt: [
                   `PAGE METADATA: ${JSON.stringify({ url: record.redirectTarget || record.url, title: record.title, description: record.description })}`,
                   `CLEAN PAGE CONTENT:\n${extractedContent}`,
-                  'Return {"summary":string,"contentType":"blog|service|portfolio|landing|about|commercial","primaryTopic":string,"topics":[string],"services":[string],"audience":string,"searchIntent":"informational|commercial|transactional|navigational","internalLinkAnchors":[string],"keyClaims":[string],"language":string,"confidence":number}. Summary must be 40-90 words. Keep taxonomy and anchors concise.',
+                  'Return {"summary":string,"contentType":"blog|service|portfolio|landing|about|commercial","primaryTopic":string,"topics":[string],"services":[string],"audience":string,"searchIntent":"informational|commercial|transactional|navigational","internalLinkAnchors":[string],"keyClaims":[string],"language":string,"confidence":number}. Summary must be 40-90 words. internalLinkAnchors are short anchor texts another page would use to link TO this page (describe this page itself); never copy the text of links that appear on this page. Keep taxonomy and anchors concise.',
                 ].join("\n\n"),
               }),
               45_000,

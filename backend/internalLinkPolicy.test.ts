@@ -62,3 +62,10 @@ test('does not move a link into an unrelated section or the conclusion', () => {
   assert.equal(redistributeInternalLinks(source, approved), source)
   assert.equal(internalLinkChecks(source, approved, 1500)[1].status, 'fail')
 })
+test('added links use the destination title, not the link texts stored from that page', () => {
+  const page = { id: 'p', title: 'Medical Whiteboard Animation: Best Way To Improve Patient Education - F. Learning Studio', url: 'https://example.com/whiteboard', status: 'active', eligibleForInternalLink: true, contentType: 'blog', topics: ['animation'], internalLinkAnchors: ['Medical Animation: A Complete Guide with 10 Examples in 2024'] } as any
+  const [candidate] = selectInternalLinkCandidates(article, [page], 1)
+  const fixed = addMissingInternalLinks(draft(0), [candidate], [page.url], 1500)
+  assert.match(fixed, /\[Medical Whiteboard Animation: Best Way To Improve Patient Education\]\(https:\/\/example\.com\/whiteboard\)/)
+  assert.ok(!fixed.includes('Complete Guide'))
+})

@@ -41,7 +41,6 @@ export function selectInternalLinkCandidates(
         overlap(`${item.title} ${item.primaryTopic}`) * 5 +
         overlap((item.topics ?? []).join(" ")) * 4 +
         overlap((item.services ?? []).join(" ")) * 4 +
-        overlap((item.internalLinkAnchors ?? []).join(" ")) * 3 +
         overlap(`${item.summary ?? ""} ${item.description ?? ""} ${item.audience ?? ""}`)
       const typeBoost = item.contentType === "service" || item.contentType === "portfolio" ? 3 : item.contentType === "commercial" ? 2 : 1
       return { item, score: semanticScore + typeBoost }
@@ -59,7 +58,6 @@ export function selectInternalLinkCandidates(
       services: item.services ?? [],
       summary: item.summary,
       searchIntent: item.searchIntent,
-      suggestedAnchors: item.internalLinkAnchors ?? [],
       relevanceScore: score,
     }))
 }

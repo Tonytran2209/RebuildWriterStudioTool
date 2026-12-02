@@ -35,7 +35,7 @@ export function internalLinkChecks(draft: string, approvedValues: Iterable<strin
   ];
 }
 
-type Candidate = { url: string; title: string; suggestedAnchors?: string[] };
+type Candidate = { url: string; title: string };
 
 // Move an extra approved Markdown link only when another unlinked body section
 // has a matching topic. Keep the original sentence and anchor text intact.
@@ -81,7 +81,8 @@ export function addMissingInternalLinks(draft: string, candidates: Candidate[], 
     return !/^conclusion$/i.test(heading[1].trim()) && !urls(body).some(url => approved.has(url)) ? [{ end }] : [];
   });
   const edits = available.slice(0, empty.length).map((item, index) => {
-    const anchor = (item.suggestedAnchors?.[0] || item.title).replace(/[\[\]]/g, '');
+    // The destination's own title: stored inventory anchors are link texts found on that page, which point elsewhere.
+    const anchor = item.title.replace(/\s+[-|–]\s+F\.?\s*Learning( Studio)?\s*$/i, '').replace(/[\[\]]/g, '').trim();
     return { end: empty[index].end, text: `For related guidance on ${anchor}, see [${anchor}](${item.url}).` };
   }).sort((a, b) => b.end - a.end);
   let result = draft;
