@@ -64,7 +64,7 @@ import { canonicalSpecFingerprint, qualityInputFingerprint, outlineContentChange
 import { deterministicQualityChecks } from "../src/lib/universalQuality.ts"
 import { isClaimEvidence, sectionEvidence, knowledgeExcerpts, declaredEvidenceUsage, remapEvidenceUsage, quoteSupportedBySource } from "../src/lib/evidencePolicy.ts"
 import { introductionBudget, introductionInstruction, introductionReviewInstruction, type IntroductionBudget } from "../src/lib/introductionPolicy.ts"
-import { gateReviewHash, gateReviewOutput, gateReviewStatus } from "../src/lib/gateReview.ts"
+import { gateReviewHash, gateReviewInput, gateReviewOutput, gateReviewStatus } from "../src/lib/gateReview.ts"
 import { applyOutlineFix, applySpecFix, competitorAnalysisJsonSchema, gateReviewJsonSchema, outlineFixJsonSchema, sanitizeBatchArticleSpec, specFixJsonSchema } from "./gateReviewFix.ts"
 import { RULE_ROLES, gateStandardsDocs, gateBrandContextDocs } from "../shared/gateDocuments.ts"
 import { resolveGateSettings, sanitizeGateSettings } from "../shared/gateSettings.ts"
@@ -2204,7 +2204,8 @@ async function runBatchArticle(
     const reviewCall = (concise: boolean) => runBatchModel(article, step, [
       `Act only as a strict reviewer of this ${what}. Do not rewrite it.`,
       criteria.replace("Measurable numeric limits", "Items about later stages (for example draft prose when reviewing an outline) do not apply: skip them. Measurable numeric limits"),
-      `OUTPUT TO REVIEW: ${JSON.stringify(gateReviewOutput(article, step))}`,
+      `OUTPUT TO REVIEW: ${JSON.stringify(gateReviewInput(article, step))}`,
+      step === 3 ? "verifiedEvidence lists the Knowledge Base quotes the platform verified for each section. A claim in notes that a quote of its own section states is supported, even when the notes cite no evidence ID; judge evidence rules against these quotes." : "",
       'Return {"checks":[{"item","status","reason","location","fixable"}]} with one entry per applicable Standards item. location names the field or section ID. fixable is true only when editing the wording of the listed fields fixes it, without new facts.',
       concise ? "Your previous reply was empty or cut off. Keep every reason under 25 words and every item under 12 words; return the complete JSON object." : "",
     ].filter(Boolean).join("\n\n"), true, GATE_REVIEW_MAX_TOKENS, gateReviewJsonSchema, "recovery", { skipDocumentContext: true, modelTask: "review", requireCompleteJson: true })

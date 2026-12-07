@@ -5,7 +5,7 @@ import { legacyGateNumbers, readFrontMatter, resolveGateSettings, sanitizeGateSe
 import { introductionCheck, introductionInstruction } from '../src/lib/introductionPolicy.ts'
 import { deterministicQualityChecks } from '../src/lib/universalQuality.ts'
 import { step4ChecklistDocs, checklistReviewInstruction } from '../src/lib/qualityPolicy.ts'
-import { gateReviewHash, gateReviewStatus } from '../src/lib/gateReview.ts'
+import { gateReviewHash, gateReviewInput, gateReviewStatus } from '../src/lib/gateReview.ts'
 import { compileBackendWorkflowRules } from './workflowRules.ts'
 import { migrateGateDocuments } from './gateMigration.ts'
 import { anthropicSystem } from './providers.ts'
@@ -144,4 +144,15 @@ test('a saved review is stale once the reviewed output changes', () => {
   assert.notEqual(gateReviewHash({ outline: [{ ...article.outline[0], heading: 'Two' }] }, 3), hash)
   assert.equal(gateReviewStatus([{ item: 'x', status: 'warning', reason: '' }]), 'warning')
   assert.equal(gateReviewStatus([]), 'pass')
+})
+
+test('G2 reviewer sees each section\'s verified Knowledge Base quotes, deduplicated, without changing the stale hash', () => {
+  const quote = 'Price position: rates are typically around 30% below comparable US-based providers.'
+  const article = { outline: [{ id: 's1', level: 'h3', heading: 'Budget', notes: 'Rates are around 30% below US providers.', keywords: [], searchIntent: 'commercial', rationale: '', evidence: [
+    { source: 'Fact sheet', quote, role: 'kb' }, { source: 'Fact sheet', quote: `- ${quote}`, role: 'kb' }, { source: 'Rules', quote: 'R-E2 numerical claims need a source quote in the notes.', role: 'rules' }, { source: 'Fact sheet', quote: 'Too short', role: 'kb' },
+  ] }] } as any
+  const [section] = (gateReviewInput(article, 3) as any).outline
+  assert.deepEqual(section.verifiedEvidence, [{ source: 'Fact sheet', quote }])
+  assert.equal(section.notes, article.outline[0].notes)
+  assert.equal(gateReviewHash(article, 3), gateReviewHash({ outline: article.outline.map((s: any) => ({ ...s, evidence: [] })) }, 3))
 })

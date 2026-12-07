@@ -4,6 +4,7 @@
  */
 import type { Article, GateReview } from '../types/index.ts';
 import { structureHash } from '../../shared/outlineStructures.ts';
+import { isClaimEvidence } from './evidencePolicy.ts';
 
 /** The part of a Gate's output a reviewer sees and a fix may change. Evidence is left out: it is verified by code. */
 export function gateReviewOutput(article: Partial<Article>, step: 2 | 3) {
@@ -16,6 +17,17 @@ export function gateReviewOutput(article: Partial<Article>, step: 2 | 3) {
     };
   }
   return { outline: (article.outline ?? []).map(({ id, level, heading, notes, keywords, searchIntent, rationale }) => ({ id, level, heading, notes, keywords, searchIntent, rationale })) };
+}
+
+/**
+ * What the G2 reviewer reads: the outline plus each section's code-verified Knowledge Base quotes, so evidence
+ * rules (R-E2, R-GEO1) are judged against the support the outline actually carries. The model's own ev-IDs are
+ * renumbered at draft time, so notes are not asked to cite them. The stale-check hash keeps the outline-only shape.
+ */
+export function gateReviewInput(article: Partial<Article>, step: 2 | 3) {
+  if (step === 2) return gateReviewOutput(article, step);
+  const evidence = new Map((article.outline ?? []).map(section => [section.id, (section.evidence ?? []).filter(isClaimEvidence).map(item => ({ source: item.source, quote: (item.quote ?? "").replace(/^[\s-]+/, '').slice(0, 400) })).filter((item, index, all) => all.findIndex(other => other.quote === item.quote) === index)]));
+  return { outline: (gateReviewOutput(article, step).outline ?? []).map(section => ({ ...section, verifiedEvidence: evidence.get(section.id) ?? [] })) };
 }
 export const gateReviewHash = (article: Partial<Article>, step: 2 | 3) => structureHash(JSON.stringify(gateReviewOutput(article, step)));
 
