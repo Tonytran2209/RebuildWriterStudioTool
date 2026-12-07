@@ -31,7 +31,15 @@ function desktopClaude() {
   } catch { return undefined; }
 }
 const onPath = bin => spawnSync(bin, ['--version'], { stdio: 'ignore' }).status === 0;
-const BIN = { claude: process.env.CLAUDE_BIN || (onPath('claude') ? 'claude' : desktopClaude() || 'claude'), codex: process.env.CODEX_BIN || 'codex' };
+const fixedClaude = process.env.CLAUDE_BIN || (onPath('claude') ? 'claude' : '');
+let desktopPath = fixedClaude ? '' : desktopClaude() ?? '';
+// Claude Desktop updates delete the old version folder, so the desktop copy is looked up again once it is gone.
+function claudeBin() {
+  if (fixedClaude) return fixedClaude;
+  if (!desktopPath || !fs.existsSync(desktopPath)) desktopPath = desktopClaude() ?? desktopPath;
+  return desktopPath || 'claude';
+}
+const BIN = { get claude() { return claudeBin(); }, codex: process.env.CODEX_BIN || 'codex' };
 const CALL_TIMEOUT_MS = 18 * 60_000;
 const STARTED_AT = Date.now();
 // Set by scripts/runner-service.sh: launchd restarts the runner when it exits, so a restart from Settings is safe.
