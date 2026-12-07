@@ -133,6 +133,9 @@ test('G1/G2 fixes change wording only and never break the outline', () => {
   assert.deepEqual(outline.map((s: any) => [s.id, s.heading, s.level]), [['s1', 'One', 'h2'], ['s2', 'Better two', 'h3']])
   assert.deepEqual(outline[0].evidence, [{ quote: 'q' }])
   assert.equal(applyOutlineFix(article, { sections: [{ id: 's2', heading: 'One' }] }), null, 'duplicate headings are rejected')
+  const t3: any = { outline: [{ id: 'a', heading: 'Definition', level: 'h3' }, { id: 'b', heading: 'Definition', level: 'h3' }, { id: 'c', heading: 'Pros', level: 'h3' }] }
+  assert.equal(applyOutlineFix(t3, { sections: [{ id: 'c', heading: 'Pros', notes: 'fixed' }] })![2].notes, 'fixed', 'headings the template already repeats do not block a fix')
+  assert.equal(applyOutlineFix(t3, { sections: [{ id: 'c', heading: 'Definition' }] }), null, 'a new duplicate is still rejected')
   const required = { ...article, outlineStructure: { requiredHeadings: [{ heading: 'One', level: 'h2' }] } }
   assert.equal(applyOutlineFix(required, { sections: [{ id: 's1', heading: 'Renamed' }] }), null, 'a required heading cannot be renamed away')
 })

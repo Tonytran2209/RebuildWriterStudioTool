@@ -75,8 +75,9 @@ export function applyOutlineFix(article: any, fix: any) {
     const next: any = byId.get(section.id)
     return next ? { ...section, heading: text(next.heading, section.heading), notes: text(next.notes, section.notes), rationale: text(next.rationale, section.rationale), searchIntent: text(next.searchIntent, section.searchIntent), keywords: Array.isArray(next.keywords) && next.keywords.length ? next.keywords.map(String) : section.keywords } : section
   })
-  const headings = outline.map((section: any) => String(section.heading).toLocaleLowerCase())
-  if (new Set(headings).size !== headings.length || validateOutlineStructure(outline, article.outlineStructure).length) return null
+  // Templates repeat some H3s on purpose (T3: "Definition" under each side), so only a duplicate the fix adds is rejected.
+  const repeats = (sections: any[]) => { const headings = sections.map((section: any) => String(section.heading).toLocaleLowerCase()); return headings.length - new Set(headings).size }
+  if (repeats(outline) > repeats(article.outline ?? []) || validateOutlineStructure(outline, article.outlineStructure).length) return null
   return outline
 }
 
