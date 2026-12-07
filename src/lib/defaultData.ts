@@ -1,7 +1,7 @@
 import type { AIModel, AppConfig } from '../types/index.ts';
 
-// Prices: USD per 1M tokens from each provider's pricing page, checked 2026-11-18. Bump the version when the catalog changes.
-export const MODEL_CATALOG_VERSION = '2026-11-18';
+// Prices: USD per 1M tokens from each provider's pricing page, checked 2026-11-18; Mac CLI models added 2026-12-07. Bump the version when the catalog changes.
+export const MODEL_CATALOG_VERSION = '2026-12-07';
 
 export const DEFAULT_MODELS: AIModel[] = [
   // Anthropic
@@ -39,9 +39,17 @@ export const DEFAULT_MODELS: AIModel[] = [
   { id: 'claude-cli-sonnet', name: 'Claude Sonnet (Mac CLI)', provider: 'claude-cli', description: 'Claude Code CLI trên máy Mac qua local runner; dùng gói Claude của bạn.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
   { id: 'claude-cli-opus', name: 'Claude Opus (Mac CLI)', provider: 'claude-cli', description: 'Claude Code CLI với model Opus trên máy Mac qua local runner.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
   // Opus 5.5 at a fixed Claude Code effort (--effort): Low is fastest and uses the least of the plan, High thinks longest.
-  { id: 'claude-cli-opus-5-5-low', name: 'Claude Opus 5.5 · Low (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận Low: nhanh nhất, tốn ít hạn mức gói nhất.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
-  { id: 'claude-cli-opus-5-5-medium', name: 'Claude Opus 5.5 · Medium (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận Medium: cân bằng tốc độ và độ kỹ.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
+  { id: 'claude-cli-opus-5-5-low', name: 'Claude Opus 5.5 · Low (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận Low: nhanh, tốn ít hạn mức gói. Gợi ý: G3 Viết bài (Medium tốn gấp nhiều lần token, chủ yếu cho suy luận).', enabled: false, contextWindow: 'CLI', speed: 'medium' },
+  { id: 'claude-cli-opus-5-5-medium', name: 'Claude Opus 5.5 · Medium (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận Medium: cân bằng tốc độ và độ kỹ. Gợi ý: G2 Outline.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
   { id: 'claude-cli-opus-5-5-high', name: 'Claude Opus 5.5 · High (Mac CLI)', provider: 'claude-cli', description: 'Opus 5.5 qua Claude Code CLI, mức suy luận High: kỹ nhất, chậm nhất, tốn hạn mức gói nhiều nhất.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
+  // Sonnet 5.5, Haiku 5.5 and Fable 5.2 at a fixed effort, so each step can use the lightest model that holds quality.
+  { id: 'claude-cli-sonnet-5-5-low', name: 'Claude Sonnet 5.5 · Low (Mac CLI)', provider: 'claude-cli', description: 'Sonnet 5.5, suy luận Low: nhanh, nhẹ hạn mức gói. Gợi ý: nghiên cứu keyword SEO.', enabled: false, contextWindow: 'CLI', speed: 'fast' },
+  { id: 'claude-cli-sonnet-5-5-medium', name: 'Claude Sonnet 5.5 · Medium (Mac CLI)', provider: 'claude-cli', description: 'Sonnet 5.5, suy luận Medium. Gợi ý: G1 Core Idea; thay Opus ở G3 khi cần tiết kiệm hạn mức.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
+  { id: 'claude-cli-sonnet-5-5-high', name: 'Claude Sonnet 5.5 · High (Mac CLI)', provider: 'claude-cli', description: 'Sonnet 5.5, suy luận High: kỹ hơn, vẫn nhẹ hơn Opus. Gợi ý: AI Review khi dùng Claude.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
+  { id: 'claude-cli-haiku-5-5-low', name: 'Claude Haiku 5.5 · Low (Mac CLI)', provider: 'claude-cli', description: 'Haiku 5.5, suy luận Low: nhanh và nhẹ hạn mức nhất. Gợi ý: phân loại Website Inventory.', enabled: false, contextWindow: 'CLI', speed: 'fast' },
+  { id: 'claude-cli-haiku-5-5-medium', name: 'Claude Haiku 5.5 · Medium (Mac CLI)', provider: 'claude-cli', description: 'Haiku 5.5, suy luận Medium: cho phân loại và trích xuất cần kỹ hơn một chút.', enabled: false, contextWindow: 'CLI', speed: 'fast' },
+  { id: 'claude-cli-fable-5-2-low', name: 'Claude Fable 5.2 · Low (Mac CLI)', provider: 'claude-cli', description: 'Fable 5.2, model mạnh nhất, suy luận Low. Tốn hạn mức gói nhiều nhất; dùng cho G2 Outline khi cần chất lượng cao nhất.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
+  { id: 'claude-cli-fable-5-2-medium', name: 'Claude Fable 5.2 · Medium (Mac CLI)', provider: 'claude-cli', description: 'Fable 5.2, suy luận Medium: chậm và tốn hạn mức nhất; chỉ nên dùng cho bài quan trọng.', enabled: false, contextWindow: 'CLI', speed: 'slow' },
   { id: 'codex-cli', name: 'Codex (Mac CLI)', provider: 'codex-cli', description: 'Codex CLI trên máy Mac qua local runner (model mặc định của Codex); dùng gói ChatGPT của bạn.', enabled: false, contextWindow: 'CLI', speed: 'medium' },
   // A fixed Codex model (`codex exec -m <id>`, ids from `codex debug models`); each keeps Codex's default reasoning level.
   { id: 'codex-cli-gpt-6.2-sol', name: 'Codex · GPT-6.2 Sol (Mac CLI)', provider: 'codex-cli', description: 'GPT-6.2 Sol qua Codex CLI: model chính, nhanh, dùng cho phần lớn việc viết và duyệt.', enabled: false, contextWindow: 'CLI', speed: 'medium' },

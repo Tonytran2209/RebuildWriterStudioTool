@@ -4,7 +4,7 @@ Lets any workflow step use Claude Code CLI or Codex CLI on the owner's Mac inste
 
 ## How it works
 
-- Settings › AI Models lists "Claude Code (Mac CLI)" (`claude-cli-sonnet`, `claude-cli-opus`, and Opus 5.5 at a fixed effort: `claude-cli-opus-5-5-low`, `-medium`, `-high`) and "Codex (Mac CLI)" (`codex-cli` = Codex's default model, plus fixed models `codex-cli-gpt-6.2-sol`, `codex-cli-gpt-6.1-sol`, `codex-cli-gpt-6-luna`, sent as `codex exec -m <id>`; ids from `codex debug models`, each at Codex's default reasoning level). A trailing `-low|-medium|-high` becomes Claude Code `--effort`; a versioned family (`opus-5-5`) becomes the full model id `claude-opus-5-5` (`runnerTarget`). The Mac needs the updated `scripts/local-runner.mjs` (pull and restart `npm run runner`); an older runner ignores the effort and runs the CLI default. Turn one on, then pick it for any step in Settings › Workflow AI, like any other model.
+- Settings › AI Models lists "Claude Code (Mac CLI)" (`claude-cli-sonnet`, `claude-cli-opus`, Opus 5.5 at a fixed effort: `claude-cli-opus-5-5-low`, `-medium`, `-high`; Sonnet 5.5 `claude-cli-sonnet-5-5-low|medium|high`; Haiku 5.5 `claude-cli-haiku-5-5-low|medium`; Fable 5.2 `claude-cli-fable-5-2-low|medium`) and "Codex (Mac CLI)" (`codex-cli` = Codex's default model, plus fixed models `codex-cli-gpt-6.2-sol`, `codex-cli-gpt-6.1-sol`, `codex-cli-gpt-6-luna`, sent as `codex exec -m <id>`; ids from `codex debug models`, each at Codex's default reasoning level). A trailing `-low|-medium|-high` becomes Claude Code `--effort`; a versioned family (`opus-5-5`) becomes the full model id `claude-opus-5-5` (`runnerTarget`). The Mac needs the updated `scripts/local-runner.mjs` (pull and restart `npm run runner`); an older runner ignores the effort and runs the CLI default. Turn one on, then pick it for any step in Settings › Workflow AI, like any other model.
 - When a step calls one of them, `generate()` (`backend/providers.ts`, `callLocalRunner`) puts the call in an in-memory queue (`backend/localRunner.ts`) and waits up to 20 minutes.
 - The Mac runs `npm run runner` (`scripts/local-runner.mjs`). It long-polls `GET /runner/next` over HTTPS (25 s per poll, which is also its heartbeat), runs the CLI, and posts `POST /runner/result/:id`. No port is opened on the Mac.
 - Online means a poll, heartbeat or result in the last 45 s. The runner sends `POST /runner/heartbeat` every 15 s apart from its workers, so long CLI calls never make it look offline. A call that finds the runner offline waits up to 2 minutes for it (a deploy restarts the backend and forgets the runner for a few seconds) before failing with "Mac runner is offline".
@@ -39,3 +39,16 @@ Prompts carry uploaded documents and Content Plan text, so the CLI must not be a
 ## Monitoring
 
 No new sub-job: the restart button is a maintenance action outside the `Writer article` pipeline; its click is measured with `trackHandoff` (ui-kpi-v2). A runner call is an AI call inside an existing step, recorded by `monitoring.trackAI` with provider `claude-cli` / `codex-cli`.
+
+## Claude CLI model per step (suggested, 2026-12-07)
+
+Measured on production Claude CLI runs (Opus 5.5 · Medium, average per call): G1 Core Idea ~18k in / ~10k out, G2 Outline ~30k in / ~24k out, G3 draft ~58k in / ~49k out (~7 min), review/fix calls ~42k in / ~9k out. Output counts include thinking; the finished draft is only a few thousand tokens, so most G3 output is reasoning. Each model's description in Settings › AI Models carries the suggestion; nothing is switched automatically.
+
+| Step | Suggested | Why |
+|---|---|---|
+| SEO keyword research (web) | Sonnet 5.5 · Low | Search and list keywords; little reasoning |
+| G1 Core Idea | Sonnet 5.5 · Medium | Structured plan, short output |
+| G2 Outline | Opus 5.5 · Medium (Fable 5.2 · Low for top quality) | Sets structure, evidence and length for the whole article |
+| G3 draft and fixes | Opus 5.5 · Low (Sonnet 5.5 · Medium to save quota) | Follows a finished outline; Medium spends most of its output on reasoning |
+| AI Review | Codex GPT-6.2 Sol (current choice); Sonnet 5.5 · High if Claude | Claude reviewers at Low effort passed drafts Codex failed |
+| Website Inventory classifier | Haiku 5.5 · Low | Short classification |

@@ -29,6 +29,9 @@ test('model ids map to a CLI and its model', () => {
   assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-opus-5-5-low'), { cli: 'claude', model: 'claude-opus-5-5', effort: 'low' })
   assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-opus-5-5-medium'), { cli: 'claude', model: 'claude-opus-5-5', effort: 'medium' })
   assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-opus-5-5-high'), { cli: 'claude', model: 'claude-opus-5-5', effort: 'high' })
+  assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-sonnet-5-5-medium'), { cli: 'claude', model: 'claude-sonnet-5-5', effort: 'medium' })
+  assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-haiku-5-5-low'), { cli: 'claude', model: 'claude-haiku-5-5', effort: 'low' })
+  assert.deepEqual(runnerTarget('claude-cli', 'claude-cli-fable-5-2-low'), { cli: 'claude', model: 'claude-fable-5-2', effort: 'low' })
 })
 
 test('runner: wrong token is refused, offline runner fails fast, a polled job round-trips', async () => {
