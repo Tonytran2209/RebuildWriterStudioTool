@@ -2297,7 +2297,6 @@ async function runBatchArticle(
     ) {
       await beginStep("seo")
       let seoResearch = article.seoResearch
-      let seoUsage: any = null
       if (!seoResearch) {
         const seeds = [
           article.topic,
@@ -2319,31 +2318,33 @@ async function runBatchArticle(
             24 * 60 * 60 * 1000
         )
           seoResearch = null
+        const seoStartedAt = Date.now()
+        const cacheHit = Boolean(seoResearch)
         if (!seoResearch) {
           await reserveAIBudget(article.id, 2)
-          const seoStartedAt = Date.now()
           const seoTarget = seoModel(runtimeConfig)
-          seoResearch = await researchSeoKeywords(seeds, keywordCount, seoTarget)
-          seoUsage = batchUsage(2, seoTarget.provider, {
-            model: `${seoTarget.id}-web-search`,
-            usage: seoResearch.usage,
-            costUsd: null,
-            cacheHit: false,
-            callPurpose: "seo-research",
-            durationMs: Date.now() - seoStartedAt,
-            // No Storage document goes into this call: its sources are the seed keywords and the pages web search found.
-            trace: { ...aiCallTrace(`SEO keyword research (${keywordCount} keywords) for: ${seeds.join(", ")}`, (seoResearch.keywords ?? []).map((item: any) => item.keyword ?? item).join(", "), null, []), ...webResearchTraceSources(seeds, seoResearch.keywords) },
-          })
+          // provider/modelId are kept with the cached result, so an article that reuses it still shows which model searched.
+          seoResearch = { ...(await researchSeoKeywords(seeds, keywordCount, seoTarget)), provider: seoTarget.provider, modelId: seoTarget.id }
           await kvSet(seoKey, seoResearch)
-          article = await saveStepCheckpoint(article, {
-            seoResearch,
-            aiUsageByStep: {
-              ...article.aiUsageByStep,
-              2: [...(article.aiUsageByStep?.[2] ?? []), seoUsage].slice(-50),
-            },
-          })
-          seoUsage = null
         }
+        // A 24h cache hit (same seeds) is logged too, so the step still shows its model and the pages web search found.
+        const seoUsage = batchUsage(2, seoResearch.provider ?? (seoResearch.keywords?.[0]?.source === "openai_web_search" ? "openai" : "cli"), {
+          model: `${seoResearch.modelId ?? "unknown"}-web-search`,
+          usage: seoResearch.usage,
+          costUsd: null,
+          cacheHit,
+          callPurpose: "seo-research",
+          durationMs: Date.now() - seoStartedAt,
+          // No Storage document goes into this call: its sources are the seed keywords and the pages web search found.
+          trace: { ...aiCallTrace(`SEO keyword research (${keywordCount} keywords) for: ${seeds.join(", ")}${cacheHit ? ` · reused from ${seoResearch.researchedAt}` : ""}`, (seoResearch.keywords ?? []).map((item: any) => item.keyword ?? item).join(", "), null, []), ...webResearchTraceSources(seeds, seoResearch.keywords) },
+        })
+        article = await saveStepCheckpoint(article, {
+          seoResearch,
+          aiUsageByStep: {
+            ...article.aiUsageByStep,
+            2: [...(article.aiUsageByStep?.[2] ?? []), seoUsage].slice(-50),
+          },
+        })
       }
       await runCompetitorAnalysis(seoResearch)
       await beginStep("spec")
@@ -2478,8 +2479,6 @@ async function runBatchArticle(
           ),
         ].slice(-50),
       }
-      if (seoUsage)
-        step2Usage[2] = [seoUsage, ...(step2Usage[2] ?? [])].slice(-50)
       // Overlap warning (no AI): this keyword/title against Website Inventory and the other articles.
       const cannibalisation = gateParams.cannibalisationCheck
         ? { checkedAt: new Date().toISOString(), matches: findCannibalisation({ id: article.id, primaryQuery: articleSpec.primaryQuery, title: normalized.title }, runtimeConfig.websiteInventory ?? [], await loadArticles()) }
