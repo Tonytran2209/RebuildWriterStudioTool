@@ -1,3 +1,4 @@
+import type { MediaItem } from "./mediaLibrary"
 import type { Article, AppConfig, ArticleComment, DocumentFile, WebsiteContentRecord } from "../types"
 
 const AUTH_STORAGE_KEY = "writer:auth-session"
@@ -501,6 +502,28 @@ export async function saveFiles(
   railwayUrl: string,
 ): Promise<void> {
   await railwayRequest("/api/files", jsonRequest("POST", files), railwayUrl)
+}
+
+/* ─── Media Library (WordPress images, YouTube / Wistia videos) ─── */
+export type MediaImportResult = { found: number; added: number; updated: number; items: MediaItem[]; errors?: string[] }
+export async function fetchMediaLibrary(railwayUrl?: string): Promise<MediaItem[]> {
+  return (await railwayRequest<{ items: MediaItem[] }>("/api/media-library", undefined, railwayUrl)).items
+}
+/** Sends a WordPress export file (WP Admin › Tools › Export › Media) as text. */
+export async function importWordPressMedia(xml: string, fileName: string, railwayUrl?: string): Promise<MediaImportResult> {
+  return railwayRequest<MediaImportResult>("/api/media-library/wordpress-import", jsonRequest("POST", { xml, fileName }), railwayUrl)
+}
+export async function addMediaVideos(urls: string[], railwayUrl?: string): Promise<MediaImportResult> {
+  return railwayRequest<MediaImportResult>("/api/media-library/videos", jsonRequest("POST", { urls }), railwayUrl)
+}
+export async function updateMediaItem(id: string, patch: Partial<Pick<MediaItem, "approved" | "title" | "alt" | "caption" | "topics">>, railwayUrl?: string): Promise<MediaItem> {
+  return (await railwayRequest<{ item: MediaItem }>(`/api/media-library/${encodeURIComponent(id)}`, jsonRequest("PATCH", patch), railwayUrl)).item
+}
+export async function approveMediaItems(ids: string[], approved: boolean, railwayUrl?: string): Promise<MediaItem[]> {
+  return (await railwayRequest<{ items: MediaItem[] }>("/api/media-library/approve", jsonRequest("POST", { ids, approved }), railwayUrl)).items
+}
+export async function deleteMediaItem(id: string, railwayUrl?: string): Promise<void> {
+  await railwayRequest(`/api/media-library/${encodeURIComponent(id)}`, { method: "DELETE" }, railwayUrl)
 }
 
 function jsonRequest(method: string, body: unknown): RequestInit {

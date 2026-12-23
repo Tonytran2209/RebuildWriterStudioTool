@@ -18,6 +18,7 @@ import { QC_GROUPS, QC_LABELS_VI, qcGroupOf, qcGroupScore } from "../lib/qcGroup
 import StructureSelect from "./StructureSelect"
 import { ModelsSettings, SystemStatus, WorkflowAiSettings } from "./AiSettings"
 import { AddDocForm, DocDetails, LegacyArchive } from "./StorageDocs"
+import MediaLibraryPage from "./MediaLibrary"
 import WebsiteInventory, { PageDetails, ScanProgress, useInventoryList, useInventoryScan, type InventoryScan } from "./WebsiteInventory"
 import WorkflowRules from "./WorkflowRules"
 import ContentPlanRules from "./ContentPlanRules"
@@ -178,6 +179,7 @@ export default function CrmApp(props: CrmProps) {
 
   let page: ReactNode
   if (a === "objects" && b in OBJ_META) page = <ObjectIndex ctx={ctx} o={b as Obj} />
+  else if (a === "objects" && b === "media") page = ctx.can("settings") ? <MediaLibraryPage railwayUrl={props.config.railwayUrl} isAdmin={isAdmin} header={actions => <Header title={<><span className="nav-ico" style={{ background: "#997000" }}><I n="photo" s={{ fontSize: 11 }} /></span>Media Library</>} actions={actions} />} /> : <Forbidden role={props.user.role} />
   else if (a === "object" && b === "articles") page = <ArticleShow key={`${c}?${query}`} ctx={ctx} id={c} initialTab={new URLSearchParams(query).get("tab") ?? "final"} />
   else if (a === "object" && b === "plans") page = <PlanShow ctx={ctx} id={c} />
   else if (a === "object" && b === "batches") page = <BatchShow ctx={ctx} id={c} />
@@ -225,6 +227,7 @@ function NavDrawer({ ctx }: { ctx: Ctx }) {
     {ctx.can("plans") && <button className="nav-item" onClick={() => ctx.setPanel({ kind: "plan" })}><I n="circle-plus" /><span>Add Plan</span></button>}
     <div className="nav-sec">Pipeline</div>
     {nav.filter(([, need]) => ctx.can(need)).map(([o]) => item("#/objects/" + o, objIco(o), OBJ_META[o].label, ((a === "objects" || a === "object") && b === o) || (a === "storage" && (b === "website" ? o === "website" : o === "storage")), o === "reviews" && pending ? <span className="kbd">{pending}</span> : undefined))}
+    {ctx.can("settings") && item("#/objects/media", <span className="nav-ico" style={{ background: "#997000" }}><I n="photo" s={{ fontSize: 11 }} /></span>, "Media Library", a === "objects" && b === "media")}
     {item("#/workflows", <span className="nav-ico" style={{ background: "#307f52" }}><I n="settings-automation" s={{ fontSize: 11 }} /></span>, tr("Quy trình 3 gate", "3-gate pipeline"), a === "workflows")}
     {item("#/dashboards", <span className="nav-ico" style={{ background: "#b23887" }}><I n="layout-dashboard" s={{ fontSize: 11 }} /></span>, "Dashboards", a === "dashboards")}
     {campaigns.length > 0 && <div className="nav-sec">Campaign</div>}

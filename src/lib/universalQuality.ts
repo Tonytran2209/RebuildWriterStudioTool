@@ -3,6 +3,7 @@ import type { Article, DocumentFile, QualityGateCheck, UniversalQualityReport, W
 import { articleSpecFingerprint } from "./articleSpec.ts";
 import { introductionCheck } from "./introductionPolicy.ts";
 import { QUALITY_VERSION, qualityInputFingerprint, draftWithoutImagePlaceholders, primaryKeyword } from './qualityPolicy.ts';
+import { draftWithoutMedia } from './mediaLibrary.ts';
 import { internalLinkChecks } from './internalLinkPolicy.ts';
 import { missingMustCoverTopics } from './mustCoverPolicy.ts';
 import { conclusionHeadingOf, conclusionHeadingPattern, titleKeywordRequired } from './draftFormat.ts';
@@ -57,7 +58,7 @@ export function auditInternalLinks(article: Article, draft: string, inventory: W
 }
 
 export function deterministicQualityChecks(article: Article, draft: string, effectiveWordLimit: number, inventory: WebsiteContentRecord[] = [], sourceNames: string[] = []): QualityGateCheck[] {
-  draft = draftWithoutImagePlaceholders(draft);
+  draft = draftWithoutMedia(draftWithoutImagePlaceholders(draft));
   const spec = article.articleSpec;
   const body = normalized(draft);
   const wordTarget = Math.min(10000, Math.max(800, effectiveWordLimit || 1500));

@@ -1,11 +1,12 @@
 import { isArticleCompleted } from "../src/lib/workflowGuards.ts"
 import { aiApproval, pipelineSettings, rerunPatch, type RerunGate } from "../src/lib/pipeline.ts"
 import {jobFailure, monitoring} from './monitoring.ts';
-import { BATCH_ARTICLE_JOB, CLASSIFY_PLAN_JOB, SITEMAP_IMPORT_JOB, batchStepLabels, type BatchStepKey, type BatchStepRun } from './batchSteps.ts';
+import { BATCH_ARTICLE_JOB, CLASSIFY_PLAN_JOB, SITEMAP_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, MEDIA_VIDEO_IMPORT_JOB, batchStepLabels, type BatchStepKey, type BatchStepRun } from './batchSteps.ts';
 import { CHUNK_MAX_TOKENS, CONTENT_PLAN_CLASSIFIER_VERSION, classifierPrompt, itemsOf, mergeDuplicateTopics, numberedLines, planItemsFromPicks, promptSettingsOf, splitPlanChunks, stableItemId } from './contentPlanClassifier.ts';
 import { normalizeContentPlanSettings, type ContentPlanSettings } from '../shared/contentPlanSettings.ts';
 import { convertStepRunsToTelemetryStages, sendArticleRunTelemetry } from "./telemetry.ts";
 import { outlineReviewInstruction } from '../src/lib/outlineQuality.ts';
+import { mediaId, mergeMedia, oembedEndpoint, parseWordPressMediaExport, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts';
 import { readOutlineStructures, resolveOutlineSelection, outlineSelectionUpdates, outlineStructurePrompt, validateOutlineStructure, buildOutlineTask, normalizeHeadingLevels, outlineWordTarget, sectionTargetWords, isParentSection, unsupportedHeadingClaims, headingClaimErrors, HEADING_CLAIM_RULE } from '../shared/outlineStructures.ts';
 import "dotenv/config"
 import { authProvider, AuthService, AuthError } from "./authService.ts"
@@ -231,7 +232,7 @@ app.use("/api", async (req: AuthenticatedRequest, res, next) => {
     // Users need read access to workflow context, but only admins may mutate
     // shared configuration, documents, or website inventory.
     // /import and /upload write KB/Rules documents that go into prompts (import can also query Supabase and fetch URLs).
-    const adminOnly = req.method !== "GET" && (req.path === "/config" || req.path.startsWith("/files") || req.path.startsWith("/website-inventory") || req.path.startsWith("/agent-library") || req.path.startsWith("/import/") || req.path.startsWith("/upload/"))
+    const adminOnly = req.method !== "GET" && (req.path === "/config" || req.path.startsWith("/files") || req.path.startsWith("/website-inventory") || req.path.startsWith("/media-library") || req.path.startsWith("/agent-library") || req.path.startsWith("/import/") || req.path.startsWith("/upload/"))
     if (adminOnly && req.auth.role !== "admin") return res.status(403).json({ error: "Chỉ admin mới được phép quản trị cấu hình và knowledge base." })
     // Reviewers read everything but only write human review results on an article.
     const reviewWrite = req.method === "PUT" && /^\/articles\/[^/]+$/.test(req.path) && Object.keys(req.body ?? {}).every(field => field === "humanReview" || field === "approvedArticle")
@@ -5551,6 +5552,134 @@ app.delete("/api/website-inventory/batches/:id", async (req, res) => {
     res.json({ job })
   } catch (error) {
     res.status(404).json({ error: error instanceof Error ? error.message : String(error) })
+  }
+})
+
+/* ─── Media Library: WordPress images and YouTube / Wistia videos for articles (src/lib/mediaLibrary.ts) ─── */
+const MEDIA_LIBRARY_KEY = "writer:media-library"
+const mediaQueues = new Map<string, Promise<unknown>>()
+const loadMediaLibrary = async () => (await kvGet<MediaItem[]>(MEDIA_LIBRARY_KEY)) ?? []
+/** Every write reads the latest list inside one queue, so two imports never overwrite each other. */
+const updateMediaLibrary = <T>(change: (items: MediaItem[]) => { items: MediaItem[]; result: T }) =>
+  serializeByKey(mediaQueues, MEDIA_LIBRARY_KEY, async () => {
+    const { items, result } = change(await loadMediaLibrary())
+    await kvSet(MEDIA_LIBRARY_KEY, items)
+    return result
+  })
+
+app.get("/api/media-library", async (_req, res) => {
+  try { res.json({ items: await loadMediaLibrary() }) }
+  catch (error) { res.status(500).json({ error: error instanceof Error ? error.message : String(error) }) }
+})
+
+/** WordPress export file (WP Admin › Tools › Export › Media), sent as its XML text. Logged as its own lab run. */
+app.post("/api/media-library/wordpress-import", async (req, res) => {
+  const xml = String(req.body?.xml ?? "")
+  const fileName = compactText(String(req.body?.fileName ?? "WordPress export"), 120)
+  let run: any = null
+  try {
+    if (!xml.trim()) return res.status(400).json({ error: "xml is required." })
+    run = { runId: crypto.randomUUID(), job: MEDIA_WP_IMPORT_JOB, workload: `Media Library · ${fileName}`, status: "running", startedAt: new Date().toISOString(), endedAt: null }
+    await saveLabRun(run)
+    let parsed: MediaItem[]
+    try { parsed = parseWordPressMediaExport(xml) } catch (error) {
+      await saveLabRun({ ...run, status: "failed", endedAt: new Date().toISOString(), error: "NOT_WXR" })
+      return res.status(422).json({ error: error instanceof Error ? error.message : String(error) })
+    }
+    const merged = await updateMediaLibrary((items) => { const next = mergeMedia(items, parsed); return { items: next.items, result: next } })
+    await saveLabRun(run = { ...run, status: parsed.length ? "success" : "failed", endedAt: new Date().toISOString(), items: { total: parsed.length, succeeded: merged.added + merged.updated }, ...(parsed.length ? {} : { error: "NO_IMAGES" }) })
+    res.json({ found: parsed.length, added: merged.added, updated: merged.updated, items: merged.items })
+  } catch (error) {
+    if (run?.status === "running") await saveLabRun({ ...run, status: "failed", endedAt: new Date().toISOString(), error: isDatabaseError(error) ? "DATABASE_ERROR" : "IMPORT_FAILED" })
+    res.status(500).json({ error: error instanceof Error ? error.message : String(error) })
+  }
+})
+
+/** Pasted YouTube / Wistia links: title and thumbnail from the provider's oEmbed. Logged as its own lab run. */
+app.post("/api/media-library/videos", async (req, res) => {
+  const urls: string[] = [...new Set<string>((Array.isArray(req.body?.urls) ? req.body.urls : []).map(String).map((url: string) => url.trim()).filter(Boolean))].slice(0, 200)
+  let run: any = null
+  try {
+    if (!urls.length) return res.status(400).json({ error: "urls is required." })
+    run = { runId: crypto.randomUUID(), job: MEDIA_VIDEO_IMPORT_JOB, workload: "Media Library · video links", status: "running", startedAt: new Date().toISOString(), endedAt: null }
+    await saveLabRun(run)
+    const now = new Date().toISOString()
+    const errors: string[] = []
+    const found: MediaItem[] = []
+    for (const raw of urls) {
+      const video = videoFromUrl(raw)
+      if (!video) { errors.push(`${raw}: không phải link YouTube hoặc Wistia`); continue }
+      // Fixed provider endpoints only (never the pasted host), so this cannot reach the private network.
+      let meta: any = {}
+      try {
+        const response = await fetch(oembedEndpoint(video), { signal: AbortSignal.timeout(10_000), headers: { accept: "application/json" } })
+        if (!response.ok) throw new Error(`oEmbed HTTP ${response.status}`)
+        meta = await response.json()
+      } catch (error) {
+        errors.push(`${raw}: ${error instanceof Error ? error.message : String(error)}`)
+        continue
+      }
+      found.push({
+        id: mediaId(video.url), kind: "video", provider: video.provider, url: video.url,
+        title: compactText(String(meta.title ?? video.videoId), 300), description: meta.author_name ? compactText(String(meta.author_name), 120) : undefined,
+        thumbnailUrl: /^https:\/\//.test(String(meta.thumbnail_url ?? "")) ? String(meta.thumbnail_url) : undefined,
+        width: Number(meta.width) || undefined, height: Number(meta.height) || undefined,
+        topics: [], approved: true, addedAt: now, updatedAt: now,
+      })
+    }
+    const merged = await updateMediaLibrary((items) => { const next = mergeMedia(items, found); return { items: next.items, result: next } })
+    await saveLabRun(run = { ...run, status: found.length ? "success" : "failed", endedAt: new Date().toISOString(), items: { total: urls.length, succeeded: found.length }, ...(found.length ? {} : { error: "NO_VIDEOS" }) })
+    res.status(found.length ? 200 : 422).json({ found: found.length, added: merged.added, updated: merged.updated, errors, items: merged.items, ...(found.length ? {} : { error: errors[0] ?? "Không thêm được video nào." }) })
+  } catch (error) {
+    if (run?.status === "running") await saveLabRun({ ...run, status: "failed", endedAt: new Date().toISOString(), error: isDatabaseError(error) ? "DATABASE_ERROR" : "IMPORT_FAILED" })
+    res.status(500).json({ error: error instanceof Error ? error.message : String(error) })
+  }
+})
+
+app.patch("/api/media-library/:id", async (req, res) => {
+  try {
+    const body = req.body ?? {}
+    const text = (value: unknown, max: number) => compactText(String(value ?? ""), max) || undefined
+    const item = await updateMediaLibrary((items) => {
+      const index = items.findIndex((entry) => entry.id === req.params.id)
+      if (index < 0) return { items, result: null }
+      const next: MediaItem = {
+        ...items[index],
+        ...(typeof body.approved === "boolean" ? { approved: body.approved } : {}),
+        ...("title" in body ? { title: text(body.title, 300) ?? items[index].title } : {}),
+        ...("alt" in body ? { alt: text(body.alt, 300) } : {}),
+        ...("caption" in body ? { caption: text(body.caption, 500) } : {}),
+        ...(Array.isArray(body.topics) ? { topics: body.topics.map((topic: unknown) => compactText(String(topic), 60)).filter(Boolean).slice(0, 20) } : {}),
+        updatedAt: new Date().toISOString(),
+      }
+      return { items: items.map((entry, i) => i === index ? next : entry), result: next }
+    })
+    if (!item) return res.status(404).json({ error: "Media not found." })
+    res.json({ item })
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : String(error) })
+  }
+})
+
+/** Approve or unapprove many items at once (the filtered list in the CRM). */
+app.post("/api/media-library/approve", async (req, res) => {
+  try {
+    const ids = new Set<string>((Array.isArray(req.body?.ids) ? req.body.ids : []).map(String))
+    const approved = req.body?.approved !== false
+    const now = new Date().toISOString()
+    const items = await updateMediaLibrary((list) => { const next = list.map((item) => ids.has(item.id) && item.approved !== approved ? { ...item, approved, updatedAt: now } : item); return { items: next, result: next } })
+    res.json({ items })
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : String(error) })
+  }
+})
+
+app.delete("/api/media-library/:id", async (req, res) => {
+  try {
+    await updateMediaLibrary((items) => ({ items: items.filter((item) => item.id !== req.params.id), result: null }))
+    res.json({ ok: true })
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : String(error) })
   }
 })
 

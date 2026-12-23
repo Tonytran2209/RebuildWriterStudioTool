@@ -1,3 +1,4 @@
+import { parseMediaLine } from './mediaLibrary.ts';
 // Presentation/export only: never write this normalized copy back to storage.
 export function normalizeDraftOutput(text: string): string {
   return text.replace(/\u2014/g, '-');
@@ -105,6 +106,17 @@ export function markdownToHtml(markdown: string) {
       continue
     }
     closeList()
+    // Media Library paragraph: data-md keeps it intact through the visual editor (htmlToMarkdown writes it back).
+    const media = parseMediaLine(line)
+    if (media?.kind === "image") {
+      html.push(`<figure class="wp-block-image" data-md="${escapeHtml(line)}"><img src="${escapeHtml(media.url)}" alt="${escapeHtml(media.alt)}" loading="lazy">${media.caption ? `<figcaption>${escapeHtml(media.caption)}</figcaption>` : ""}</figure>`)
+      continue
+    }
+    // A bare video URL as plain text: the WordPress editor embeds a pasted paragraph that holds only a YouTube URL.
+    if (media?.kind === "video") {
+      html.push(`<p class="media-video" data-md="${escapeHtml(line)}">${escapeHtml(media.url)}</p>`)
+      continue
+    }
     html.push(`<p>${inlineMarkdown(line)}</p>`)
   }
   closeList()

@@ -24,6 +24,9 @@ export const BATCH_ARTICLE_JOB = ARTICLE_JOB
 export const CLASSIFY_PLAN_JOB = "Phân loại Content Plan"
 // Website Inventory sitemap / llms.txt import: a job of its own (not an article step), counted in jobHistory.
 export const SITEMAP_IMPORT_JOB = "Nhập sitemap Website Inventory"
+// Media Library imports (admin): WordPress export file and pasted YouTube / Wistia links. Jobs of their own, counted in jobHistory.
+export const MEDIA_WP_IMPORT_JOB = "Nhập ảnh WordPress vào Media Library"
+export const MEDIA_VIDEO_IMPORT_JOB = "Nhập video vào Media Library"
 
 // app-monitoring profile-v1: the Main Job and its sub-jobs in pipeline order. No title, so AI Agent
 // Lab keeps showing the content-workload card in its technical report.
@@ -34,7 +37,7 @@ export const labProfile = {
   jobTargets: { [ARTICLE_JOB]: 10 },
   // What the browser KPIs measure (ui-kpi-v2: src/crm/ui.tsx trackHandoff).
   kpiDescriptions: {
-    responseTime: "Bấm Generate (Add Plan), Retry, Tạo lại G1/G2/Draft, Chấm lại AI hoặc Nhập từ sitemap trong CRM (tính từ sự kiện bấm) → khung hình thứ hai sau khi giao diện xác nhận máy chủ đã nhận việc (batch đã tạo và chạy, bài đã vào hàng đợi)",
-    clickLatency: "Bấm Generate (Add Plan), Retry, Tạo lại G1/G2/Draft, Chấm lại AI hoặc Nhập từ sitemap trong CRM (tính từ sự kiện bấm) → khung hình thứ hai sau khi trạng thái đang xử lý được hiển thị",
+    responseTime: "Bấm Generate (Add Plan), Retry, Tạo lại G1/G2/Draft, Chấm lại AI, Nhập từ sitemap hoặc Nhập media (ảnh WordPress, video) trong CRM (tính từ sự kiện bấm) → khung hình thứ hai sau khi giao diện xác nhận máy chủ đã nhận việc (batch đã tạo và chạy, bài đã vào hàng đợi)",
+    clickLatency: "Bấm Generate (Add Plan), Retry, Tạo lại G1/G2/Draft, Chấm lại AI, Nhập từ sitemap hoặc Nhập media (ảnh WordPress, video) trong CRM (tính từ sự kiện bấm) → khung hình thứ hai sau khi trạng thái đang xử lý được hiển thị",
   },
 }

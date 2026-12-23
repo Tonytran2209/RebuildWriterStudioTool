@@ -1,3 +1,4 @@
+import { draftWithoutMedia } from './mediaLibrary.ts';
 import { outlineReviewInstruction } from './outlineQuality.ts';
 import { introductionInstruction, INTRODUCTION_REVIEW_CONTRACT } from './introductionPolicy.ts';
 import type { Article, ArticleSpec, DocumentFile, QualityGateCheck } from '../types/index.ts';
@@ -65,6 +66,7 @@ function fingerprint(value: unknown) {
   for (let index = 0; index < text.length; index++) { hash ^= text.charCodeAt(index); hash = Math.imul(hash, 16777619); }
   return (hash >>> 0).toString(16);
 }
+// Media paragraphs (Media Library) are not prose: placing an image or video never makes QC stale.
 // Placeholders left by the removed image step stay in some saved drafts; they are not prose.
 export function draftWithoutImagePlaceholders(draft: string): string {
   return draft.replace(/(?:^|\r?\n\r?\n)[ \t]*!\[[^\r\n]*\]\(image-placeholder:\/\/[^)\s]+\)[ \t]*(?=\r?\n|$)/g, '');
@@ -88,7 +90,7 @@ export function qualityInputFingerprint(article: Partial<Article>, draft: string
     const setting = rules?.[id] ?? {};
     return { id, enforcement: setting.enforcement ?? 'strict', customInstruction: setting.customInstruction ?? '', appliesTo: { manual: true, batch: true, ...setting.appliesTo }, stageOverrides: setting.stageOverrides ?? {} };
   });
-  return `qc-${QUALITY_VERSION}-${fingerprint({ draft: draftWithoutImagePlaceholders(draft), spec: article.articleSpec ? canonicalSpecFingerprint(article.articleSpec) : null, outline: article.outline ?? [], outlineStructure: article.outlineStructure ?? null, introductionBudget: article.introductionBudget, draftFormat: article.draftFormat, draftEvidenceUsage: article.draftEvidenceUsage ?? {}, keywords: article.keywords, targetWords, sources, workflow })}`;
+  return `qc-${QUALITY_VERSION}-${fingerprint({ draft: draftWithoutMedia(draftWithoutImagePlaceholders(draft)), spec: article.articleSpec ? canonicalSpecFingerprint(article.articleSpec) : null, outline: article.outline ?? [], outlineStructure: article.outlineStructure ?? null, introductionBudget: article.introductionBudget, draftFormat: article.draftFormat, draftEvidenceUsage: article.draftEvidenceUsage ?? {}, keywords: article.keywords, targetWords, sources, workflow })}`;
 }
 
 export function blocksPublication(check: { id: string; status: string; kind: string; blocking?: boolean }): boolean {
@@ -110,7 +112,7 @@ export const EVIDENCE_REVIEW_INSTRUCTION = 'EVIDENCE CONTRACT: Content Plan esta
 
 /** One semantic cache identity for browser and server; includes the frozen MD definition. */
 export function semanticReviewInputFingerprint(article: Partial<Article>, draft: string, usage: Record<string, string[]> = {}, checklist = '') {
-  return `semantic-${QUALITY_VERSION}-${fingerprint({ checklist, evidenceContract: EVIDENCE_REVIEW_INSTRUCTION, introductionContract: introductionInstruction(article.introductionBudget), introductionReviewContract: INTRODUCTION_REVIEW_CONTRACT, structureContract: outlineReviewInstruction(article), draft: draftWithoutImagePlaceholders(draft), spec: article.articleSpec ? canonicalSpecFingerprint(article.articleSpec) : null, outline: article.outline ?? [], structure: article.outlineStructure ?? null, usage })}`;
+  return `semantic-${QUALITY_VERSION}-${fingerprint({ checklist, evidenceContract: EVIDENCE_REVIEW_INSTRUCTION, introductionContract: introductionInstruction(article.introductionBudget), introductionReviewContract: INTRODUCTION_REVIEW_CONTRACT, structureContract: outlineReviewInstruction(article), draft: draftWithoutMedia(draftWithoutImagePlaceholders(draft)), spec: article.articleSpec ? canonicalSpecFingerprint(article.articleSpec) : null, outline: article.outline ?? [], structure: article.outlineStructure ?? null, usage })}`;
 }
 export function missingSemanticChecks(checks: Array<Pick<QualityGateCheck, 'id' | 'kind' | 'status'>>) {
   return SEMANTIC_IDS.filter(id => !checks.some(check => check.id === id && check.kind === 'semantic' && ['pass', 'warning', 'fail'].includes(check.status)));

@@ -3,7 +3,8 @@ import type { Article, ArticleComment, CommentReply } from "../types"
 import { useI18n } from "../lib/i18n"
 import * as db from "../lib/db"
 import { markdownToHtml, normalizeDraftOutput } from "../lib/draftExport"
-import { draftWithoutImagePlaceholders } from "../lib/qualityPolicy"
+import { draftWithoutImagePlaceholders, primaryKeyword } from "../lib/qualityPolicy"
+import { ArticleMediaPanel } from "./MediaLibrary"
 import { htmlToMarkdown } from "../lib/htmlToMarkdown"
 import { Av, I, markUnsaved, person, toast, toastErr, trackHandoff, useStoredFlag } from "./ui"
 
@@ -147,6 +148,8 @@ function RichEditor({ draft, articleId, header, saving, onSave, onCancel }: { dr
       chip.className = "img-ph"; chip.contentEditable = "false"; chip.dataset.md = m[0]; chip.textContent = `🖼 ${m[1] || tr("Ảnh minh hoạ", "Image")}`
       p.replaceWith(chip)
     })
+    // Media Library images and videos are locked blocks too: moved or deleted whole, never half-edited.
+    el.querySelectorAll<HTMLElement>("[data-md]").forEach(node => { node.contentEditable = "false" })
     document.execCommand("defaultParagraphSeparator", false, "p")
     el.focus()
   }, [draft])
@@ -265,6 +268,8 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
   const [missing, setMissing] = useState<Set<string>>(new Set())
   // Kept per browser: a viewing preference, not shared state.
   const [sideHidden, setSideHidden] = useStoredFlag("writer:final-comments-hidden")
+  // The right column shows comments or, while placing images and videos, the Media Library panel.
+  const [mediaOpen, setMediaOpen] = useState(false)
 
   // Shared between accounts: poll while the page is visible, refresh on focus, and only re-render when something changed.
   useEffect(() => {
@@ -325,7 +330,7 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
   </div>
   const toc = useMemo(() => tocOf(normalizeDraftOutput(draftWithoutImagePlaceholders(draft))), [draft])
   const sideLabel = sideHidden ? tr("Hiện comment", "Show comments") : tr("Ẩn comment", "Hide comments")
-  const sideToggle = <button className="btn" aria-pressed={!sideHidden} title={sideLabel} aria-label={sideLabel} onClick={() => setSideHidden(!sideHidden)}>
+  const sideToggle = <button className="btn" aria-pressed={!sideHidden && !mediaOpen} title={sideLabel} aria-label={sideLabel} onClick={() => { if (mediaOpen) { setMediaOpen(false); setSideHidden(false) } else setSideHidden(!sideHidden) }}>
     <I n={sideHidden ? "layout-sidebar-right-expand" : "layout-sidebar-right-collapse"} />Comments{open ? <span className={`tag t-${unread ? "blue" : "gray"}`}>{open}</span> : null}</button>
   return <div className={`final-wrap${sideHidden ? " no-side" : ""}`}>
     {editing
@@ -338,6 +343,7 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
           <span className="muted final-hint">{tr("Bôi đen một đoạn để comment", "Select a passage to comment")}</span>
           <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
             {article.manualDraftEdit && <span className="muted">{tr("Sửa tay bởi", "Edited by")} {person(article.manualDraftEdit.by)} · {ago(article.manualDraftEdit.at)}</span>}
+            {canEdit && <button className="btn" aria-pressed={mediaOpen && !sideHidden} onClick={() => { const next = !(mediaOpen && !sideHidden); setMediaOpen(next); if (next) setSideHidden(false) }}><I n="photo" />Media</button>}
             {sideToggle}
           </span>
         </div>
@@ -348,7 +354,12 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
           {pending && <button className="btn primary final-add" style={{ top: pending.top - 36 }} onMouseDown={e => e.preventDefault()} onClick={() => { setComposing(pending); setPending(null); setSideHidden(false) }}><I n="message-plus" />Comment</button>}
         </div>
       </>}
-    {!sideHidden &&     <aside className="final-side">
+    {!sideHidden && mediaOpen && !editing && <aside className="final-side">
+      <div className="final-side-head"><b>Media</b><span className="muted">{tr("Gợi ý ảnh và video theo từng heading", "Images and videos suggested per heading")}</span>
+        <button className="icon-btn" style={{ marginLeft: "auto" }} aria-label={tr("Đóng Media", "Close Media")} onClick={() => setMediaOpen(false)}><I n="x" /></button></div>
+      <ArticleMediaPanel draft={draft} keywords={[primaryKeyword(article), article.keywords].filter(Boolean).join(" ")} canEdit={canEdit} onSaveDraft={onSaveDraft} />
+    </aside>}
+    {!sideHidden && !(mediaOpen && !editing) && <aside className="final-side">
       <div className="final-side-head"><b>Comments</b><span className="muted">{open} {tr("mở", "open")}{unread ? ` · ${unread} ${tr("chưa đọc", "unread")}` : ""}</span>
         <label className="muted" style={{ marginLeft: "auto" }}><input type="checkbox" checked={showResolved} onChange={e => setShowResolved(e.target.checked)} /> {tr("Hiện đã giải quyết", "Show resolved")}</label></div>
       {review && <div className="final-review">

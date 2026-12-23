@@ -14,6 +14,7 @@ projectId: writer-studio
 | Parsed source content | Database payload/plan source records | Treat as untrusted source material |
 | AI cache and workflow cache | Durable key-value records | Key by model, prompt, source fingerprint and purpose |
 | Website inventory | Postgres table | Preserve canonical URL, crawl state and approval eligibility |
+| Media Library | Durable key-value record `writer:media-library` | WordPress image URLs and YouTube/Wistia links with alt, caption, topics and approval; files stay on WordPress / the video host |
 
 ## Retention and privacy
 

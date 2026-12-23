@@ -1,0 +1,203 @@
+/**
+ * Media Library: WordPress images and YouTube / Wistia videos that can be placed in an article.
+ * Shared by the backend (import, storage) and the CRM (list, per-section suggestions, insertion).
+ * Media goes into the draft as its own paragraph, in a form the WordPress editor understands on paste:
+ * an image as `![alt](url "caption")` (rendered as <figure><img><figcaption>), a video as its bare URL
+ * (WordPress turns a pasted paragraph holding only a YouTube URL into an embed).
+ */
+
+export type MediaKind = 'image' | 'video'
+export type MediaProvider = 'wordpress' | 'youtube' | 'wistia'
+export type MediaItem = {
+  id: string
+  kind: MediaKind
+  provider: MediaProvider
+  /** Image file URL, or the canonical video page URL. */
+  url: string
+  title: string
+  alt?: string
+  caption?: string
+  description?: string
+  thumbnailUrl?: string
+  width?: number
+  height?: number
+  /** WordPress attachment ID (images from a WordPress export). */
+  wpId?: number
+  topics: string[]
+  /** Only approved media is suggested for articles. */
+  approved: boolean
+  addedAt: string
+  updatedAt: string
+}
+
+const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|avif|svg)(?:\?.*)?$/i
+
+function decodeXml(value: string) {
+  return value
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+    .replace(/&amp;/g, '&')
+    .trim()
+}
+const tag = (xml: string, name: string) => {
+  const match = xml.match(new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)</${name}>`, 'i'))
+  return match ? decodeXml(match[1]) : ''
+}
+const plain = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+
+export function mediaId(url: string) {
+  let hash = 2166136261
+  for (let index = 0; index < url.length; index++) { hash ^= url.charCodeAt(index); hash = Math.imul(hash, 16777619) }
+  return `media-${(hash >>> 0).toString(36)}`
+}
+
+/**
+ * Images from a WordPress export file (WP Admin › Tools › Export › Media, WXR XML): one item per image attachment,
+ * with its title, caption (excerpt), description (content) and alt text (`_wp_attachment_image_alt`).
+ */
+export function parseWordPressMediaExport(xml: string, now = new Date().toISOString()): MediaItem[] {
+  if (!/<rss[\s>]/i.test(xml) || !/<wp:/i.test(xml)) throw new Error('Không phải file Export của WordPress (WXR XML).')
+  const items: MediaItem[] = []
+  for (const [, block] of xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    if (tag(block, 'wp:post_type') !== 'attachment') continue
+    const url = tag(block, 'wp:attachment_url') || tag(block, 'guid')
+    if (!/^https?:\/\//i.test(url) || !IMAGE_FILE.test(url)) continue
+    const meta = [...block.matchAll(/<wp:postmeta>([\s\S]*?)<\/wp:postmeta>/gi)].map(([, m]) => [tag(m, 'wp:meta_key'), tag(m, 'wp:meta_value')] as const)
+    const alt = meta.find(([key]) => key === '_wp_attachment_image_alt')?.[1] ?? ''
+    const wpId = Number(tag(block, 'wp:post_id')) || undefined
+    items.push({
+      id: mediaId(url), kind: 'image', provider: 'wordpress', url,
+      title: plain(tag(block, 'title')) || url.split('/').pop()!.replace(IMAGE_FILE, ''),
+      alt: plain(alt) || undefined, caption: plain(tag(block, 'excerpt:encoded')) || undefined,
+      description: plain(tag(block, 'content:encoded')).slice(0, 500) || undefined,
+      wpId, topics: [],
+      // An image someone gave alt text or a caption was curated; the rest wait for review.
+      approved: Boolean(plain(alt) || plain(tag(block, 'excerpt:encoded'))),
+      addedAt: now, updatedAt: now,
+    })
+  }
+  return items
+}
+
+/** YouTube or Wistia video in a canonical form, or null for any other URL. */
+export function videoFromUrl(raw: string): { provider: 'youtube' | 'wistia'; videoId: string; url: string } | null {
+  let url: URL
+  try { url = new URL(raw.trim()) } catch { return null }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null
+  const host = url.hostname.replace(/^(www|m)\./, '')
+  const youtube = (id: string | null | undefined) => id && /^[\w-]{11}$/.test(id) ? { provider: 'youtube' as const, videoId: id, url: `https://www.youtube.com/watch?v=${id}` } : null
+  if (host === 'youtu.be') return youtube(url.pathname.split('/')[1])
+  if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    if (url.pathname === '/watch') return youtube(url.searchParams.get('v'))
+    const match = url.pathname.match(/^\/(?:embed|shorts|live|v)\/([\w-]{11})/)
+    return youtube(match?.[1])
+  }
+  if (host === 'wistia.com' || host.endsWith('.wistia.com') || host === 'wistia.net' || host.endsWith('.wistia.net') || host === 'wi.st') {
+    const id = url.pathname.match(/\/(?:medias|embed\/iframe|embed\/medias)\/([a-z0-9]{6,})/i)?.[1]
+    // Kept on the account's own host when the link has one (https://<account>.wistia.com/medias/<id>).
+    if (id) return { provider: 'wistia', videoId: id, url: host.endsWith('.wistia.com') && !host.startsWith('fast.') ? `https://${url.hostname}/medias/${id}` : `https://fast.wistia.net/embed/iframe/${id}` }
+  }
+  return null
+}
+
+/** Provider oEmbed endpoint for a canonical video URL (title and thumbnail). */
+export function oembedEndpoint(video: { provider: 'youtube' | 'wistia'; url: string }) {
+  return video.provider === 'youtube'
+    ? `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(video.url)}`
+    : `https://fast.wistia.com/oembed?url=${encodeURIComponent(video.url)}`
+}
+
+/** New imports join the library by URL; a known item keeps its review and edits and only fills empty fields. */
+export function mergeMedia(existing: MediaItem[], incoming: MediaItem[]) {
+  const byUrl = new Map(existing.map(item => [item.url, item]))
+  let added = 0, updated = 0
+  for (const item of incoming) {
+    const known = byUrl.get(item.url)
+    if (!known) { byUrl.set(item.url, item); added++; continue }
+    const filled = { ...known, wpId: known.wpId ?? item.wpId, thumbnailUrl: known.thumbnailUrl || item.thumbnailUrl, description: known.description || item.description,
+      alt: known.alt || item.alt, caption: known.caption || item.caption, title: known.title || item.title }
+    if (JSON.stringify(filled) !== JSON.stringify(known)) { byUrl.set(item.url, { ...filled, updatedAt: item.updatedAt }); updated++ }
+  }
+  return { items: [...byUrl.values()], added, updated }
+}
+
+const STOP = new Set('a an and are as at be by for from how in into is it of on or our the this to vs what when which why with your you'.split(' '))
+const terms = (text: string) => new Set(text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 2 && !STOP.has(word)))
+
+/**
+ * Approved media ranked for one section: shared words between the section text (heading, keywords) and the
+ * media's title, alt, caption, description and topics. Only media with at least one shared word is returned.
+ */
+export function rankMedia(items: MediaItem[], text: string, limit = 3, exclude: Set<string> = new Set()) {
+  const wanted = terms(text)
+  return items
+    .filter(item => item.approved && !exclude.has(item.url))
+    .map(item => {
+      const own = terms([item.title, item.alt, item.caption, item.description, ...item.topics].filter(Boolean).join(' '))
+      let score = 0
+      for (const word of wanted) if (own.has(word)) score++
+      return { item, score }
+    })
+    .filter(entry => entry.score > 0)
+    .sort((a, b) => b.score - a.score || Number(b.item.kind === 'video') - Number(a.item.kind === 'video'))
+    .slice(0, limit)
+    .map(entry => entry.item)
+}
+
+const quote = (text: string) => text.replace(/[\r\n]+/g, ' ').replace(/"/g, "'").trim()
+/** The draft paragraph for one media item. */
+export function mediaMarkdown(item: MediaItem) {
+  if (item.kind === 'video') return item.url
+  const alt = quote(item.alt || item.title).replace(/[[\]]/g, '')
+  return item.caption ? `![${alt}](${item.url} "${quote(item.caption)}")` : `![${alt}](${item.url})`
+}
+
+const IMAGE_LINE = /^!\[([^\]\r\n]*)\]\((https?:\/\/[^\s)]+)(?:\s+"([^"\r\n]*)")?\)$/
+/** A draft line holding one media item: an image paragraph or a bare YouTube / Wistia URL. */
+export function parseMediaLine(line: string): { kind: 'image'; alt: string; url: string; caption: string } | { kind: 'video'; url: string } | null {
+  const text = line.trim()
+  const image = text.match(IMAGE_LINE)
+  if (image) return { kind: 'image', alt: image[1], url: image[2], caption: image[3] ?? '' }
+  return videoFromUrl(text) && /^https?:\/\/\S+$/.test(text) ? { kind: 'video', url: text } : null
+}
+
+/** Draft text without media paragraphs, for word counts and link checks. */
+export function draftWithoutMedia(draft: string) {
+  const lines = draft.split(/\r?\n/)
+  // A draft without media comes back unchanged, so QC fingerprints of existing articles stay valid.
+  if (!lines.some(line => parseMediaLine(line))) return draft
+  return lines.filter(line => !parseMediaLine(line)).join('\n').replace(/\n{3,}/g, '\n\n')
+}
+
+/** Section headings of a draft (H1–H4 line index) and the media URLs already placed under each one. */
+export function draftSections(draft: string) {
+  const lines = draft.split(/\r?\n/)
+  const sections: Array<{ line: number; level: number; heading: string; media: string[] }> = []
+  lines.forEach((line, index) => {
+    const heading = line.match(/^(#{1,4})\s+(.+)$/)
+    if (heading) return void sections.push({ line: index, level: heading[1].length, heading: heading[2].replace(/\*\*/g, '').trim(), media: [] })
+    const media = parseMediaLine(line)
+    if (media && sections.length) sections[sections.length - 1].media.push(media.url)
+  })
+  return sections
+}
+
+/** Puts a media paragraph after the first paragraph under the heading on `headingLine` (or straight after the heading). */
+export function insertMedia(draft: string, headingLine: number, item: MediaItem) {
+  const lines = draft.split(/\r?\n/)
+  let at = headingLine + 1
+  while (at < lines.length && !lines[at].trim()) at++
+  const first = lines[at] ?? ''
+  if (at < lines.length && !/^#{1,4}\s/.test(first) && !parseMediaLine(first)) {
+    // Skip to the end of that first paragraph (a list or table block counts as one paragraph).
+    while (at < lines.length && lines[at].trim()) at++
+  } else at = headingLine + 1
+  lines.splice(at, 0, '', mediaMarkdown(item), '')
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n')
+}
+
+/** Removes every paragraph of the draft that holds this media URL. */
+export function removeMedia(draft: string, url: string) {
+  return draft.split(/\r?\n/).filter(line => parseMediaLine(line)?.url !== url).join('\n').replace(/\n{3,}/g, '\n\n')
+}
