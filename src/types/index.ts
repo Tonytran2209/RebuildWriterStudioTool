@@ -319,7 +319,7 @@ export interface KeywordAuditItem {
 }
 
 /** Sub-job timing saved by the batch runner (backend/batchSteps.ts). */
-export type BatchStepRun = { key: "plan" | "seo" | "competitors" | "spec" | "specReview" | "outline" | "outlineReview" | "draft" | "quality"; label: string; startedAt: string; endedAt: string | null; status: "running" | "completed" | "failed" }
+export type BatchStepRun = { key: "plan" | "seo" | "competitors" | "spec" | "specReview" | "outline" | "outlineReview" | "draft" | "quality" | "media"; label: string; startedAt: string; endedAt: string | null; status: "running" | "completed" | "failed" }
 
 export interface AIProcessTraceEvent {
   id: string

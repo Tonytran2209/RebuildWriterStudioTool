@@ -522,6 +522,10 @@ export async function updateMediaItem(id: string, patch: Partial<Pick<MediaItem,
 export async function approveMediaItems(ids: string[], approved: boolean, railwayUrl?: string): Promise<MediaItem[]> {
   return (await railwayRequest<{ items: MediaItem[] }>("/api/media-library/approve", jsonRequest("POST", { ids, approved }), railwayUrl)).items
 }
+/** AI picks media for one article's saved draft; returns the proposed draft (saved by the caller like a hand edit). */
+export async function proposeArticleMedia(articleId: string, railwayUrl?: string): Promise<{ draft: string; slots: number; placed: Array<{ heading: string; mediaId: string; url: string }> }> {
+  return railwayRequest(`/api/articles/${encodeURIComponent(articleId)}/media-placement`, { method: "POST" }, railwayUrl)
+}
 export async function deleteMediaItem(id: string, railwayUrl?: string): Promise<void> {
   await railwayRequest(`/api/media-library/${encodeURIComponent(id)}`, { method: "DELETE" }, railwayUrl)
 }

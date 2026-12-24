@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import type { AICallUsage, Article, BatchStepRun } from "../types"
 import { useI18n } from "../lib/i18n"
+import { draftSections } from "../lib/mediaLibrary"
 import { I } from "./ui"
 
 type Step = 2 | 3 | 4
@@ -8,9 +9,9 @@ type Key = BatchStepRun["key"]
 type State = "pending" | "running" | "completed" | "failed"
 
 /** Sub-jobs of the batch runner under each manual-mode step, in pipeline order (same keys as backend/batchSteps.ts). */
-const RUN_KEYS: Record<Step, Key[]> = { 2: ["plan", "seo", "competitors", "spec", "specReview"], 3: ["outline", "outlineReview"], 4: ["draft", "quality"] }
+const RUN_KEYS: Record<Step, Key[]> = { 2: ["plan", "seo", "competitors", "spec", "specReview"], 3: ["outline", "outlineReview"], 4: ["draft", "quality", "media"] }
 /** Sub-steps that run only when Settings turns them on: shown once they have run, never as pending. */
-const OPTIONAL: ReadonlySet<Key> = new Set<Key>(["competitors", "specReview", "outlineReview"])
+const OPTIONAL: ReadonlySet<Key> = new Set<Key>(["competitors", "specReview", "outlineReview", "media"])
 const LABELS: Record<Key, [string, string]> = {
   plan: ["Nhận bài từ Content Plan", "Take the article from the Content Plan"],
   seo: ["Nghiên cứu từ khóa SEO", "Research SEO keywords"],
@@ -21,6 +22,7 @@ const LABELS: Record<Key, [string, string]> = {
   outlineReview: ["Kiểm tra outline", "Review the outline"],
   draft: ["Viết draft", "Write the draft"],
   quality: ["Kiểm tra chất lượng (SEO, Universal QC)", "Quality check (SEO, Universal QC)"],
+  media: ["Chọn media (Media Library)", "Pick media (Media Library)"],
 }
 const ICON: Record<State, string> = { running: "loader-2", completed: "circle-check", failed: "circle-x", pending: "circle-dashed" }
 const COLOR: Record<State, string> = { running: "var(--accent)", completed: "var(--c-green)", failed: "var(--danger)", pending: "var(--f4)" }
@@ -43,7 +45,7 @@ export default function StepLog({ article: a, step }: { article: Article; step: 
   useEffect(() => { if (!live) return; setNow(Date.now()); const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t) }, [live])
 
   const ideas = a.coreIdeaSuggestions ?? []
-  const hasOutput: Record<Key, boolean> = { plan: ideas.length > 0, seo: ideas.length > 0 || Boolean(a.seoResearch), competitors: a.competitorAnalysis?.status === "done", spec: ideas.length > 0, specReview: Boolean(a.gateReviews?.[2]), outline: Boolean(a.outline?.length), outlineReview: Boolean(a.gateReviews?.[3]), draft: Boolean(a.draft?.trim()), quality: Boolean(a.qualityReport) }
+  const hasOutput: Record<Key, boolean> = { plan: ideas.length > 0, seo: ideas.length > 0 || Boolean(a.seoResearch), competitors: a.competitorAnalysis?.status === "done", spec: ideas.length > 0, specReview: Boolean(a.gateReviews?.[2]), outline: Boolean(a.outline?.length), outlineReview: Boolean(a.gateReviews?.[3]), draft: Boolean(a.draft?.trim()), quality: Boolean(a.qualityReport), media: mediaCount(a) > 0 }
   const calls = [...(a.aiUsageByStep?.[step] ?? [])].sort((x, y) => x.calledAt.localeCompare(y.calledAt))
   const at = (iso?: string | null) => iso ? Date.parse(iso) : NaN
   const rows = RUN_KEYS[step].filter(key => !OPTIONAL.has(key) || hasOutput[key] || runs.some(r => r.key === key)).map(key => {
@@ -138,9 +140,11 @@ function summaryOf(a: Article, k: Key, tr: (vi: string, en: string) => string): 
     case "outline": return a.outline?.length ? `${a.outline.filter(s => s.level === "h2").length} H2 · ${a.outline.length} ${tr("mục", "sections")}` : "—"
     case "draft": return a.draft?.trim() ? `${words(a.draft).toLocaleString()} ${tr("từ", "words")}` : "—"
     case "quality": return qc.length ? `QC ${qc.filter(c => c.status === "pass").length}/${qc.length}` : "—"
+    case "media": return `${mediaCount(a)} media`
   }
 }
 const ideas = (a: Article) => a.coreIdeaSuggestions?.length ?? 0
+const mediaCount = (a: Article) => draftSections(a.draft ?? "").reduce((n, s) => n + s.media.length, 0)
 /** G1/G2 self-review result: passed checks out of all, plus fix rounds. */
 function reviewSummary(a: Article, step: 2 | 3, tr: (vi: string, en: string) => string): string {
   const review = (a.gateReviews as Record<number, any> | undefined)?.[step]

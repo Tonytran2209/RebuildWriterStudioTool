@@ -61,6 +61,8 @@ Phần mở đầu được hiển thị đầy đủ. Quy tắc viết hướng
 
 **Media Library** nằm trên sidebar (chỉ admin). Ảnh: vào WP Admin › Tools › Export, chọn Media, tải file XML rồi bấm **Nhập ảnh WordPress**. Video: bấm **Thêm video** và dán link YouTube hoặc Wistia, mỗi dòng một link. Chỉ media đã duyệt mới được gợi ý; ảnh đã có alt hoặc caption trên WordPress được duyệt sẵn, video thêm vào được duyệt sẵn. Lọc rồi dùng **Duyệt tất cả** để duyệt nhiều media một lúc. Trong bài, tab Final Article có nút **Media**: mỗi heading hiện media đã chèn và tối đa 2 gợi ý, bấm **Chèn** để thêm ngay dưới đoạn đầu của mục đó. Bấm Copy rồi dán vào WordPress editor: ảnh thành block Image, link YouTube đứng riêng một dòng thành video nhúng.
 
+Từ Phase 2, bài chạy batch tự có media: sau khi AI Review duyệt bài, bước **Chọn media** cho AI chọn tối đa một media dưới mỗi H2 và ở đầu bài, trong các ứng viên code lọc từ media đã duyệt (ảnh phải có alt). Tắt hoặc đổi số media tối đa ở Settings › Workflow rules › G3. Với bài đã xong, bấm **Tự chọn media** trong panel Media để làm việc tương tự; QC không bị ảnh hưởng.
+
 Dưới G1 trong tab thủ công có thêm khung nghiên cứu: **cảnh báo trùng keyword** với trang trong Website Inventory hoặc bài khác (chỉ cảnh báo), **phân tích đối thủ** (số trang đã đọc, phần đối thủ đều có, khoảng trống, từng trang) và các mục **information gain** của Article Spec (câu hỏi người đọc, khoảng trống, điểm khác biệt, câu đáng được trích dẫn, entities). Bật phân tích đối thủ và cảnh báo trùng keyword ở Settings › Workflow rules › G1.
 
 ## 8. Quản lý tài liệu trong Storage

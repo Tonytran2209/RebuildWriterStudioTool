@@ -357,7 +357,7 @@ export default function FinalArticle({ article, title, me, canEdit, onSaveDraft 
     {!sideHidden && mediaOpen && !editing && <aside className="final-side">
       <div className="final-side-head"><b>Media</b><span className="muted">{tr("Gợi ý ảnh và video theo từng heading", "Images and videos suggested per heading")}</span>
         <button className="icon-btn" style={{ marginLeft: "auto" }} aria-label={tr("Đóng Media", "Close Media")} onClick={() => setMediaOpen(false)}><I n="x" /></button></div>
-      <ArticleMediaPanel draft={draft} keywords={[primaryKeyword(article), article.keywords].filter(Boolean).join(" ")} canEdit={canEdit} onSaveDraft={onSaveDraft} />
+      <ArticleMediaPanel articleId={article.id} draft={draft} keywords={[primaryKeyword(article), article.keywords].filter(Boolean).join(" ")} canEdit={canEdit} onSaveDraft={onSaveDraft} />
     </aside>}
     {!sideHidden && !(mediaOpen && !editing) && <aside className="final-side">
       <div className="final-side-head"><b>Comments</b><span className="muted">{open} {tr("mở", "open")}{unread ? ` · ${unread} ${tr("chưa đọc", "unread")}` : ""}</span>

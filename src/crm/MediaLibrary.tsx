@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
-import { addMediaVideos, approveMediaItems, deleteMediaItem, fetchMediaLibrary, importWordPressMedia, updateMediaItem } from "../lib/db"
+import { addMediaVideos, approveMediaItems, deleteMediaItem, fetchMediaLibrary, importWordPressMedia, proposeArticleMedia, updateMediaItem } from "../lib/db"
 import { draftSections, insertMedia, mediaMarkdown, parseWordPressMediaExport, rankMedia, removeMedia, type MediaItem } from "../lib/mediaLibrary"
 import { useI18n } from "../lib/i18n"
 import { I, confirmDiscard, toast, toastErr, trackHandoff } from "./ui"
@@ -209,7 +209,7 @@ function AddVideos({ railwayUrl, onAdded }: { railwayUrl: string; onAdded: (item
  * suggestions (shared words with the heading; the H1 also uses the article keywords). Insert puts the media after
  * the section's first paragraph and saves the draft; a search replaces the suggestions with matches for it.
  */
-export function ArticleMediaPanel({ draft, keywords, canEdit, onSaveDraft }: { draft: string; keywords: string; canEdit: boolean; onSaveDraft: (draft: string) => Promise<boolean> }) {
+export function ArticleMediaPanel({ articleId, draft, keywords, canEdit, onSaveDraft }: { articleId: string; draft: string; keywords: string; canEdit: boolean; onSaveDraft: (draft: string) => Promise<boolean> }) {
   const { tr } = useI18n()
   const { items, loaded } = useMediaLibrary()
   const [query, setQuery] = useState("")
@@ -223,10 +223,23 @@ export function ArticleMediaPanel({ draft, keywords, canEdit, onSaveDraft }: { d
     setBusy(true)
     try { await trackHandoff(eventTimeStamp, () => onSaveDraft(next)) } finally { setBusy(false) }
   }
+  // Same picker as the G3 "Chọn media" step: the server offers candidates, AI picks, the result is saved like a hand edit.
+  const autoPick = async (eventTimeStamp: number) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const result = await trackHandoff(eventTimeStamp, () => proposeArticleMedia(articleId))
+      if (!result.slots) toast(tr("Không có heading nào có media phù hợp trong thư viện.", "No heading has matching media in the library."))
+      else if (!result.placed.length) toast(tr("AI không thấy media nào đủ khớp để chèn.", "AI found no media close enough to insert."))
+      else if (await onSaveDraft(result.draft)) toast(tr(`Đã chèn ${result.placed.length} media.`, `${result.placed.length} media inserted.`))
+    } catch (error) { toastErr(error) }
+    finally { setBusy(false) }
+  }
   if (!loaded) return <div className="muted" style={{ padding: 8 }}><I n="loader-2" /> {tr("Đang tải Media Library…", "Loading the Media Library…")}</div>
   if (!approved) return <div className="muted" style={{ padding: 8 }}>{tr("Media Library chưa có media nào được duyệt.", "No approved media in the Media Library yet.")} <a href="#/objects/media">Media Library</a></div>
   return <>
     <div style={{ padding: "0 0 8px" }}><input className="inp" aria-label={tr("Tìm media", "Search media")} placeholder={tr("Tìm media (để trống = gợi ý theo heading)", "Search media (empty = suggestions by heading)")} value={query} onChange={event => setQuery(event.target.value)} /></div>
+    {canEdit && <button className="btn" style={{ marginBottom: 8 }} disabled={busy} onClick={event => void autoPick(event.timeStamp)} title={tr("AI chọn tối đa một media cho mỗi H2 và đầu bài, trong các media đã duyệt", "AI picks at most one approved media per H2 and the top")}><I n={busy ? "loader-2" : "sparkles"} />{busy ? tr("Đang chọn…", "Picking…") : tr("Tự chọn media", "Pick media automatically")}</button>}
     {!canEdit && <div className="muted" style={{ padding: "0 0 8px" }}>{tr("Chỉ người được sửa bài mới chèn được media.", "Only editors can insert media.")}</div>}
     {sections.map(section => {
       const text = query.trim() || (section.level === 1 ? `${section.heading} ${keywords}` : section.heading)

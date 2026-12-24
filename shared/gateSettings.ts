@@ -38,6 +38,8 @@ export const GATE_SETTINGS: GateSetting[] = [
   { id: 'conclusionHeading', step: 4, level: 'advanced', kind: 'text', def: 'Conclusion', vi: 'Tiêu đề mục kết luận', en: 'Conclusion heading', hintVi: 'Tool tự thêm mục H2 này ở cuối bài (ví dụ "Where to Start").', hintEn: 'The tool appends this H2 at the end (for example "Where to Start").' },
   { id: 'maxSentencesPerParagraph', step: 4, level: 'advanced', kind: 'number', def: 5, min: 2, max: 7, legacy: ['draft', 'structured-assembly'], vi: 'Số câu tối đa mỗi đoạn', en: 'Max sentences per paragraph', hintVi: 'Giữ đoạn văn ngắn, dễ đọc.', hintEn: 'Keeps paragraphs short.' },
   { id: 'titleKeyword', step: 4, level: 'advanced', kind: 'boolean', def: true, vi: 'H1 phải chứa keyword chính', en: 'H1 must contain the primary keyword', hintVi: 'Bật: QC kiểm tra và yêu cầu sửa H1 tự nhiên nếu thiếu; không nối keyword tự động.', hintEn: 'On: QC checks it and requests a natural title repair when missing; never appends the keyword automatically.' },
+  { id: 'mediaPlacement', step: 4, level: 'basic', kind: 'boolean', def: true, vi: 'Tự chọn ảnh và video từ Media Library', en: 'Pick images and videos from the Media Library', hintVi: 'Sau khi AI Review duyệt bài, AI chọn trong các ứng viên code lọc từ Media Library (chỉ media đã duyệt, ảnh phải có alt) và chèn tối đa một media dưới mỗi H2 và đầu bài. Không ảnh hưởng QC.', hintEn: 'After AI Review approves the draft, AI picks from candidates the code takes from the Media Library (approved media only, images with alt text) and inserts at most one per H2 and the top. QC is not affected.' },
+  { id: 'mediaMaxItems', step: 4, level: 'advanced', kind: 'number', def: 4, min: 1, max: 10, vi: 'Số media tối đa mỗi bài', en: 'Max media per article', hintVi: 'Gồm cả ảnh đầu bài.', hintEn: 'Includes the top-of-article image.' },
   { id: 'promptCache', step: 0, level: 'advanced', kind: 'boolean', def: true, vi: 'Dùng prompt cache', en: 'Use prompt cache', hintVi: 'Phần quy tắc giống nhau giữa các bài được nhà cung cấp AI cache, nên rẻ hơn khi chạy batch.', hintEn: 'Rules shared by every article are cached by the AI provider, so batches cost less.' },
 ];
 
@@ -45,7 +47,7 @@ export type GateSettingValues = {
   specSelfReview: boolean; specFixRounds: number; competitorAnalysis: boolean; competitorCount: number; cannibalisationCheck: boolean; keywordCount: number; ideaCount: number;
   outlineSelfReview: boolean; outlineFixRounds: number;
   draftFixRounds: number; introMinWords: number; introMaxWords: number; introParagraphs: number; conclusionPercent: number;
-  conclusionHeading: string; maxSentencesPerParagraph: number; titleKeyword: boolean; promptCache: boolean;
+  conclusionHeading: string; maxSentencesPerParagraph: number; titleKeyword: boolean; mediaPlacement: boolean; mediaMaxItems: number; promptCache: boolean;
 };
 
 /** One setting value made safe: numbers clamped and rounded, text one short line without Markdown markers. */

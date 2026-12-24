@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { sanitizeWordPressItem, draftSections, draftWithoutMedia, insertMedia, mediaMarkdown, mergeMedia, parseMediaLine, parseWordPressMediaExport, rankMedia, removeMedia, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts'
+import { applyMediaPlacements, mediaSlots, mediaSlotsPrompt, sanitizeWordPressItem, draftSections, draftWithoutMedia, insertMedia, mediaMarkdown, mergeMedia, parseMediaLine, parseWordPressMediaExport, rankMedia, removeMedia, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts'
 import { markdownToHtml } from '../src/lib/draftExport.ts'
 import { labJobRecords, storedLabRuns } from './jobHistory.ts'
-import { MEDIA_VIDEO_IMPORT_JOB, MEDIA_WP_IMPORT_JOB } from './batchSteps.ts'
+import { MEDIA_PLACE_JOB, MEDIA_VIDEO_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, batchStepLabels, labProfile } from './batchSteps.ts'
+import { articleStepRuns } from './jobHistory.ts'
 
 const wxr = `<?xml version="1.0"?><rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
 <item><title><![CDATA[Patient education storyboard]]></title><guid>https://site.test/?attachment_id=12</guid>
@@ -95,4 +96,44 @@ test('items parsed in the browser are checked again on the server', () => {
   assert.equal(sanitizeWordPressItem({ url: 'javascript:alert(1)//x.png' }), null)
   assert.equal(sanitizeWordPressItem({ url: 'https://site.test/file.pdf' }), null)
   assert.equal(sanitizeWordPressItem({ url: 'https://site.test/b.png', alt: 'x', approved: true, wpId: -1 })!.wpId, undefined)
+})
+
+test('automatic placement: candidates per H1/H2 only, images need alt, AI picks are verified before insertion', () => {
+  const draft = '# Patient Animation Guide\n\nHow animation helps patients.\n\n## Storyboard Stage\n\nThe storyboard fixes each frame.\n\n### Detail\n\nMore.\n\n## Pricing\n\nCosts vary.\n\n## Team Photo Day\n\nAlready has one.\n\n![Team](https://x.test/team.jpg)'
+  const library = [
+    item({ id: 'hero', url: 'https://x.test/hero.jpg', title: 'Patient animation hero', alt: 'Animated patient explainer' }),
+    item({ id: 'story', url: 'https://x.test/story.jpg', title: 'Storyboard frames', alt: 'Storyboard for a patient video' }),
+    item({ id: 'noalt', url: 'https://x.test/noalt.jpg', title: 'Storyboard sketch' }),
+    item({ id: 'vid', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', kind: 'video', provider: 'youtube', title: 'Storyboard to animation process' }),
+    item({ id: 'team', url: 'https://x.test/team2.jpg', title: 'Team photo', alt: 'Team photo day' }),
+  ]
+  const slots = mediaSlots(draft, library, 'patient animation')
+  assert.deepEqual(slots.map(slot => [slot.heading, slot.candidates.map(c => c.id)]), [
+    ['Patient Animation Guide (top of article)', ['hero', 'vid', 'story']],
+    ['Storyboard Stage', ['vid', 'story']],
+  ], 'H3s, sections with media, sections without candidates and images without alt are left out')
+  assert.match(slots[1].excerpt, /storyboard fixes each frame/)
+  assert.match(mediaSlotsPrompt(slots, 3), /at most 3 in total[\s\S]*"id":"story"/)
+  const result = applyMediaPlacements(draft, slots, [
+    { section: slots[1].index, mediaId: 'vid' },
+    { section: slots[1].index, mediaId: 'story' },      // second pick for the same section
+    { section: slots[0].index, mediaId: 'team' },       // not a candidate of that section
+    { section: 99, mediaId: 'hero' },                   // unknown section
+    { section: slots[0].index, mediaId: 'vid' },        // already used
+    { section: slots[0].index, mediaId: 'hero' },
+  ], 4)
+  assert.deepEqual(result.placed.map(p => p.mediaId), ['vid', 'hero'])
+  assert.deepEqual(draftSections(result.draft).map(s => s.media.length), [1, 1, 0, 0, 1])
+  assert.match(result.draft, /How animation helps patients\.\n\n!\[Animated patient explainer\]\(https:\/\/x\.test\/hero\.jpg\)\n\n## Storyboard Stage\n\nThe storyboard fixes each frame\.\n\nhttps:\/\/www\.youtube\.com\/watch\?v=dQw4w9WgXcQ\n\n### Detail/)
+  assert.equal(applyMediaPlacements(draft, slots, [{ section: slots[1].index, mediaId: 'vid' }, { section: slots[0].index, mediaId: 'hero' }], 1).placed.length, 1, 'the max is kept')
+  assert.equal(applyMediaPlacements(draft, slots, 'not an array', 4).draft, draft)
+  assert.equal(draftWithoutMedia(result.draft), draftWithoutMedia(draft), 'QC sees the same text before and after placement')
+})
+
+test('the media step is the last article sub-job and reports sections offered / media placed; the manual pick is its own job', () => {
+  assert.equal(labProfile.mainJob.steps.at(-1), 'Chọn media')
+  const runs = articleStepRuns([{ key: 'media', label: batchStepLabels.media, startedAt: '2026-12-24T00:00:00Z', endedAt: '2026-12-24T00:00:40Z', status: 'completed', items: { total: 5, succeeded: 3 } }], { runId: 'a1', job: 'Writer article', workload: '1 SEO article · T' })
+  assert.deepEqual(runs.map(r => [r.job, r.status, r.parentRunId, r.items ?? null]), [['Chọn media', 'success', 'a1', { total: 5, succeeded: 3 }]])
+  const manual = storedLabRuns([{ runId: 'p1', job: MEDIA_PLACE_JOB, workload: 'Media Library · 1 article', status: 'failed', startedAt: '2026-12-24T01:00:00Z', endedAt: '2026-12-24T01:00:20Z', error: 'MEDIA_PICK_FAILED' }])
+  assert.deepEqual(labJobRecords(manual).map(r => [r.job, r.status]), [[MEDIA_PLACE_JOB, 'failed']])
 })

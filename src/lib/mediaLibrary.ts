@@ -225,3 +225,60 @@ export function insertMedia(draft: string, headingLine: number, item: MediaItem)
 export function removeMedia(draft: string, url: string) {
   return draft.split(/\r?\n/).filter(line => parseMediaLine(line)?.url !== url).join('\n').replace(/\n{3,}/g, '\n\n')
 }
+
+/* ─── Automatic placement (G3, after AI Review approves the draft) ─── */
+
+export type MediaSlot = { index: number; line: number; heading: string; excerpt: string; candidates: MediaItem[] }
+
+/**
+ * Sections that may receive media and their candidates: the H1 (top of article) and every H2 without media yet,
+ * each with up to `perSection` approved items ranked on its heading and first words. Images need alt text.
+ * The AI later picks at most one candidate per section; nothing outside these lists can be placed.
+ */
+export function mediaSlots(draft: string, items: MediaItem[], keywords: string, perSection = 5): MediaSlot[] {
+  const usable = items.filter(item => item.approved && (item.kind === 'video' || Boolean(item.alt)))
+  const lines = draft.split(/\r?\n/)
+  const placed = new Set(draftSections(draft).flatMap(section => section.media))
+  return draftSections(draft).flatMap((section, index, all) => {
+    if (section.level > 2 || section.media.length) return []
+    const end = all.find((next, i) => i > index && next.level <= Math.max(section.level, 2))?.line ?? lines.length
+    const excerpt = lines.slice(section.line + 1, end).filter(line => line.trim() && !/^#{1,4}\s/.test(line) && !parseMediaLine(line)).join(' ').replace(/[*_|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
+    const text = `${section.heading} ${section.level === 1 ? keywords : ''} ${excerpt.split(' ').slice(0, 30).join(' ')}`
+    const candidates = rankMedia(usable, text, perSection, placed)
+    return candidates.length ? [{ index, line: section.line, heading: section.level === 1 ? `${section.heading} (top of article)` : section.heading, excerpt, candidates }] : []
+  })
+}
+
+/** Prompt input for the picker: sections with their candidate IDs and descriptions, nothing else. */
+export function mediaSlotsPrompt(slots: MediaSlot[], max: number) {
+  return [
+    `Choose images and videos for this article from the candidates below. Pick at most one candidate per section and at most ${max} in total.`,
+    'Pick a candidate only when it clearly shows what that section explains. Leaving a section without media is better than a loose match.',
+    'Do not pick logos, screenshots or work of other companies unless the section is about that company. Prefer a video when it shows the process the section explains.',
+    `SECTIONS: ${JSON.stringify(slots.map(slot => ({ section: slot.index, heading: slot.heading, excerpt: slot.excerpt, candidates: slot.candidates.map(item => ({ id: item.id, type: item.kind, title: item.title, alt: item.alt, caption: item.caption })) })))}`,
+    'Return only JSON: {"placements":[{"section":number,"mediaId":string}]}. Use only section numbers and candidate ids listed for that section.',
+  ].join('\n\n')
+}
+
+export const mediaPlacementJsonSchema: Record<string, unknown> = {
+  type: 'object', additionalProperties: false, required: ['placements'],
+  properties: { placements: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['section', 'mediaId'], properties: { section: { type: 'integer' }, mediaId: { type: 'string' } } } } },
+}
+
+/** Applies the picks the code can verify (listed section, listed candidate, one per section, no repeat, at most `max`). */
+export function applyMediaPlacements(draft: string, slots: MediaSlot[], picks: unknown, max: number) {
+  const chosen: Array<{ slot: MediaSlot; item: MediaItem }> = []
+  const used = new Set<string>()
+  for (const pick of Array.isArray(picks) ? picks : []) {
+    if (chosen.length >= max) break
+    const slot = slots.find(entry => entry.index === Number((pick as any)?.section))
+    const item = slot?.candidates.find(candidate => candidate.id === String((pick as any)?.mediaId ?? ''))
+    if (!slot || !item || used.has(item.url) || chosen.some(entry => entry.slot === slot)) continue
+    used.add(item.url)
+    chosen.push({ slot, item })
+  }
+  // Bottom-up, so inserting never moves a heading line still to be used.
+  let next = draft
+  for (const { slot, item } of [...chosen].sort((a, b) => b.slot.line - a.slot.line)) next = insertMedia(next, slot.line, item)
+  return { draft: next, placed: chosen.map(({ slot, item }) => ({ heading: slot.heading, mediaId: item.id, url: item.url })) }
+}

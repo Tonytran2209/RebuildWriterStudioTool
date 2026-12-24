@@ -90,6 +90,7 @@ test("AI instrumentation preserves results, errors and restart-safe aggregate to
     assert.deepEqual(report.profile.mainJob, { job: "Writer article", steps: [
       "Phân loại Content Plan", "Nhận bài từ Content Plan", "Nghiên cứu từ khóa SEO", "Phân tích đối thủ", "Article Spec & Core Idea", "Kiểm tra Core Idea", "Lập outline", "Kiểm tra outline", "Viết draft",
       "Kiểm tra chất lượng",
+      "Chọn media",
     ] })
     assert.deepEqual(report.profile.jobTargets, { "Writer article": 10 })
     assert.match(report.profile.kpiDescriptions.responseTime, /Generate \(Add Plan\), Retry, Tạo lại G1\/G2\/Draft, Chấm lại AI, Nhập từ sitemap hoặc Nhập media/)

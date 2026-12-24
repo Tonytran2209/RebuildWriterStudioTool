@@ -1,6 +1,6 @@
 // Sub-jobs of one batch article, from taking it from the Content Plan to a checked draft.
 // Shared by the batch runner (step timings) and the AI Agent Lab report (declared pipeline).
-export type BatchStepKey = "plan" | "seo" | "competitors" | "spec" | "specReview" | "outline" | "outlineReview" | "draft" | "quality"
+export type BatchStepKey = "plan" | "seo" | "competitors" | "spec" | "specReview" | "outline" | "outlineReview" | "draft" | "quality" | "media"
 // items: units a step handled (competitor pages analysed), only on steps that handle many.
 export type BatchStepRun = { key: BatchStepKey; label: string; startedAt: string; endedAt: string | null; status: "running" | "completed" | "failed"; items?: { total: number; succeeded: number } }
 export const batchStepLabels: Record<BatchStepKey, string> = {
@@ -15,6 +15,8 @@ export const batchStepLabels: Record<BatchStepKey, string> = {
   outlineReview: "Kiểm tra outline",
   draft: "Viết draft",
   quality: "Kiểm tra chất lượng",
+  // Runs only when Settings › G3 "Pick images and videos" is on and the Media Library has candidates; items = sections offered / media placed.
+  media: "Chọn media",
 }
 // Main Job for every article, batch or step-by-step (single). Named at report time, so history of
 // earlier batch articles is reported under the same name.
@@ -27,6 +29,8 @@ export const SITEMAP_IMPORT_JOB = "Nhập sitemap Website Inventory"
 // Media Library imports (admin): WordPress export file and pasted YouTube / Wistia links. Jobs of their own, counted in jobHistory.
 export const MEDIA_WP_IMPORT_JOB = "Nhập ảnh WordPress vào Media Library"
 export const MEDIA_VIDEO_IMPORT_JOB = "Nhập video vào Media Library"
+// Final Article › Media › "Tự chọn media" for one article (outside a batch run).
+export const MEDIA_PLACE_JOB = "Chọn media cho bài"
 
 // app-monitoring profile-v1: the Main Job and its sub-jobs in pipeline order. No title, so AI Agent
 // Lab keeps showing the content-workload card in its technical report.

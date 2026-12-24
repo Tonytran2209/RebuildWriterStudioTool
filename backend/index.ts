@@ -1,12 +1,12 @@
 import { isArticleCompleted } from "../src/lib/workflowGuards.ts"
 import { aiApproval, pipelineSettings, rerunPatch, type RerunGate } from "../src/lib/pipeline.ts"
 import {jobFailure, monitoring} from './monitoring.ts';
-import { BATCH_ARTICLE_JOB, CLASSIFY_PLAN_JOB, SITEMAP_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, MEDIA_VIDEO_IMPORT_JOB, batchStepLabels, type BatchStepKey, type BatchStepRun } from './batchSteps.ts';
+import { BATCH_ARTICLE_JOB, CLASSIFY_PLAN_JOB, SITEMAP_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, MEDIA_VIDEO_IMPORT_JOB, MEDIA_PLACE_JOB, batchStepLabels, type BatchStepKey, type BatchStepRun } from './batchSteps.ts';
 import { CHUNK_MAX_TOKENS, CONTENT_PLAN_CLASSIFIER_VERSION, classifierPrompt, itemsOf, mergeDuplicateTopics, numberedLines, planItemsFromPicks, promptSettingsOf, splitPlanChunks, stableItemId } from './contentPlanClassifier.ts';
 import { normalizeContentPlanSettings, type ContentPlanSettings } from '../shared/contentPlanSettings.ts';
 import { convertStepRunsToTelemetryStages, sendArticleRunTelemetry } from "./telemetry.ts";
 import { outlineReviewInstruction } from '../src/lib/outlineQuality.ts';
-import { mediaId, mergeMedia, oembedEndpoint, parseWordPressMediaExport, sanitizeWordPressItem, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts';
+import { applyMediaPlacements, mediaId, mediaPlacementJsonSchema, mediaSlots, mediaSlotsPrompt, mergeMedia, oembedEndpoint, parseWordPressMediaExport, sanitizeWordPressItem, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts';
 import { readOutlineStructures, resolveOutlineSelection, outlineSelectionUpdates, outlineStructurePrompt, validateOutlineStructure, buildOutlineTask, normalizeHeadingLevels, outlineWordTarget, sectionTargetWords, isParentSection, unsupportedHeadingClaims, headingClaimErrors, HEADING_CLAIM_RULE } from '../shared/outlineStructures.ts';
 import "dotenv/config"
 import { authProvider, AuthService, AuthError } from "./authService.ts"
@@ -1192,7 +1192,7 @@ async function runBatchModel(
   maxTokens: number,
   jsonSchema?: Record<string, unknown>,
   purpose: "generation" | "recovery" = "generation",
-  options: { skipDocumentContext?: boolean; modelTask?: "review"; requireCompleteJson?: boolean } = {},
+  options: { skipDocumentContext?: boolean; modelTask?: "review"; requireCompleteJson?: boolean; withoutWorkflowRules?: boolean } = {},
 ) {
   const config = await kvGet<any>("writer:config")
   const stepConfig = config?.stepConfigs?.[step]
@@ -1208,8 +1208,9 @@ async function runBatchModel(
   const compiledRules = compileBackendWorkflowRules(config, step, "batch")
   const structureGuidance = step === 3 || step === 4 ? outlineStructurePrompt(article.outlineStructure, step === 3 ? "outline" : "draft") : ""
   // The G2 outline task and G3 draft prompt already carry it; add it only to prompts that lack it.
-  if (!prompt.includes(structureGuidance)) prompt = `${prompt}\n\n${structureGuidance}`
-  const effectivePrompt = compiledRules.taskGuidance
+  // A task outside writing (picking media) gets neither the outline structure nor the G3 writing rules.
+  if (!options.withoutWorkflowRules && !prompt.includes(structureGuidance)) prompt = `${prompt}\n\n${structureGuidance}`
+  const effectivePrompt = compiledRules.taskGuidance && !options.withoutWorkflowRules
     ? `${prompt}\n\n${compiledRules.taskGuidance}`
     : prompt
   const context = await resolveStepContext(
@@ -3163,6 +3164,22 @@ async function runBatchArticle(
         throw new Error(
           `${missingEvidence ? "Add relevant Knowledge Base evidence or qualify the unsupported claim. " : ""}AI Review ${approval.score}% (threshold ${pipelineSettings(runtimeConfig).threshold}%, ${blockingSummary(report.checks, approval.score ?? 0, pipelineSettings(runtimeConfig).threshold)}): ${checks.filter((item) => item.status !== "pass").map((item) => `${item.status.toUpperCase()} ${item.label}: ${item.reason}`).join("; ")}`,
         )
+      }
+      // Media Library (Settings › G3): picked after approval, so QC and AI Review judged the text alone. Media paragraphs
+      // are outside QC and its fingerprints, so the report stays current. A failure keeps the approved draft without media.
+      if (gateParams.mediaPlacement) {
+        try {
+          const media = await placeArticleMedia(article, assembledDraft, gateParams.mediaMaxItems, () => beginStep("media"))
+          if (media.response) {
+            assembledDraft = media.draft
+            draftResponses.push(media.response)
+            Object.assign(stepRuns.at(-1)!, { items: { total: media.slots, succeeded: media.placed.length } })
+          }
+        } catch (error) {
+          // Only the media step is marked failed; an error before it started leaves the quality step as it is.
+          if (stepRuns.at(-1)?.key === "media") endStep("failed")
+          console.warn(`[media] ${article.id}: media not placed`, error instanceof Error ? error.message : error)
+        }
       }
       article = await saveStepCheckpoint(article, {
         draft: assembledDraft,
@@ -5690,6 +5707,43 @@ app.delete("/api/media-library/:id", async (req, res) => {
     res.json({ ok: true })
   } catch (error) {
     res.status(500).json({ error: error instanceof Error ? error.message : String(error) })
+  }
+})
+
+/**
+ * G3 "Chọn media" and Final Article › Media › "Tự chọn media": the code offers each H1/H2 its best approved candidates,
+ * the AI Review model picks at most one per section, and only picks the code can verify are inserted.
+ * `onStart` runs only when there is something to choose, so an article with no candidate records no step or call.
+ */
+async function placeArticleMedia(article: any, draft: string, max: number, onStart?: () => Promise<void>) {
+  const slots = mediaSlots(draft, await loadMediaLibrary(), [primaryKeyword(article), article.keywords].filter(Boolean).join(" "))
+  if (!slots.length) return { draft, slots: 0, placed: [] as Array<{ heading: string; mediaId: string; url: string }>, response: null as any }
+  await onStart?.()
+  const response = await runBatchModel(article, 4, mediaSlotsPrompt(slots, max), true, 3000, mediaPlacementJsonSchema, "recovery", { skipDocumentContext: true, modelTask: "review", requireCompleteJson: true, withoutWorkflowRules: true })
+  const result = applyMediaPlacements(draft, slots, parseJsonObject(response.content)?.placements, max)
+  return { draft: result.draft, slots: slots.length, placed: result.placed, response }
+}
+
+/** One finished article: proposes the draft with media placed (the CRM saves it like a hand edit). Own lab run. */
+app.post("/api/articles/:id/media-placement", async (req, res) => {
+  let run: any = null
+  try {
+    const article = await kvGet<any>(`${ARTICLE_PREFIX}${req.params.id}`)
+    if (!article?.draft) return res.status(404).json({ error: "Bài chưa có bài viết để gắn media." })
+    if (activeBatchManualMutationError(article)) return res.status(409).json({ error: activeBatchManualMutationError(article) })
+    const max = resolveGateSettings((await kvGet<any>("writer:config")) ?? {}).mediaMaxItems
+    const result = await placeArticleMedia(article, article.draft, max, async () => {
+      run = { runId: crypto.randomUUID(), job: MEDIA_PLACE_JOB, workload: "Media Library · 1 article", status: "running", startedAt: new Date().toISOString(), endedAt: null }
+      await saveLabRun(run)
+    })
+    if (result.response) {
+      await saveArticleCheckpoint(article, { aiUsageByStep: { ...article.aiUsageByStep, 4: [...(article.aiUsageByStep?.[4] ?? []), batchUsage(4, result.response.provider ?? "unknown", result.response)].slice(-50) } })
+      await saveLabRun(run = { ...run, status: "success", endedAt: new Date().toISOString(), items: { total: result.slots, succeeded: result.placed.length } })
+    }
+    res.json({ draft: result.draft, slots: result.slots, placed: result.placed })
+  } catch (error) {
+    if (run?.status === "running") await saveLabRun({ ...run, status: "failed", endedAt: new Date().toISOString(), error: isDatabaseError(error) ? "DATABASE_ERROR" : "MEDIA_PICK_FAILED" })
+    res.status(422).json({ error: error instanceof Error ? error.message : String(error) })
   }
 })
 

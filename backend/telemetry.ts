@@ -45,6 +45,7 @@ export const STAGE_CONFIG: Record<BatchStepKey, { nameEn: string; stepType: "AI"
   outlineReview: { nameEn: "Outline Self-Review", stepType: "AI", description: "AI chấm outline theo Standards của G2 và sửa lỗi." },
   draft: { nameEn: "Draft Writing", stepType: "AI", description: "AI viết bản thảo bài viết hoàn chỉnh theo outline và nguồn dẫn chứng." },
   quality: { nameEn: "Quality Check", stepType: "AI", description: "AI kiểm tra chất lượng, internal links và tính xác thực." },
+  media: { nameEn: "Media Placement", stepType: "AI", description: "AI chọn ảnh và video trong các ứng viên từ Media Library và chèn vào bài." },
 };
 
 const TOOL_SLUG = "writer-studio";
