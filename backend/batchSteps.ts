@@ -31,6 +31,8 @@ export const MEDIA_WP_IMPORT_JOB = "Nhập ảnh WordPress vào Media Library"
 export const MEDIA_VIDEO_IMPORT_JOB = "Nhập video vào Media Library"
 // Final Article › Media › "Tự chọn media" for one article (outside a batch run).
 export const MEDIA_PLACE_JOB = "Chọn media cho bài"
+// Final Article › Media: AI suggestions under each heading (only runs that called the AI; cached answers are not logged).
+export const MEDIA_SUGGEST_JOB = "Gợi ý media cho bài"
 
 // app-monitoring profile-v1: the Main Job and its sub-jobs in pipeline order. No title, so AI Agent
 // Lab keeps showing the content-workload card in its technical report.

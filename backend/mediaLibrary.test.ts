@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyMediaPlacements, mediaSlots, mediaSlotsPrompt, sanitizeWordPressItem, draftSections, draftWithoutMedia, insertMedia, mediaMarkdown, mergeMedia, parseMediaLine, parseWordPressMediaExport, rankMedia, removeMedia, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts'
+import { verifiedMediaSuggestions, mediaSuggestionsPrompt, applyMediaPlacements, mediaSlots, mediaSlotsPrompt, sanitizeWordPressItem, draftSections, draftWithoutMedia, insertMedia, mediaMarkdown, mergeMedia, parseMediaLine, parseWordPressMediaExport, rankMedia, removeMedia, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts'
 import { markdownToHtml } from '../src/lib/draftExport.ts'
 import { labJobRecords, storedLabRuns } from './jobHistory.ts'
-import { MEDIA_PLACE_JOB, MEDIA_VIDEO_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, batchStepLabels, labProfile } from './batchSteps.ts'
+import { MEDIA_SUGGEST_JOB, MEDIA_PLACE_JOB, MEDIA_VIDEO_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, batchStepLabels, labProfile } from './batchSteps.ts'
 import { articleStepRuns } from './jobHistory.ts'
 
 const wxr = `<?xml version="1.0"?><rss version="2.0" xmlns:wp="http://wordpress.org/export/1.2/" xmlns:excerpt="http://wordpress.org/export/1.2/excerpt/" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
@@ -136,4 +136,27 @@ test('the media step is the last article sub-job and reports sections offered / 
   assert.deepEqual(runs.map(r => [r.job, r.status, r.parentRunId, r.items ?? null]), [['Chọn media', 'success', 'a1', { total: 5, succeeded: 3 }]])
   const manual = storedLabRuns([{ runId: 'p1', job: MEDIA_PLACE_JOB, workload: 'Media Library · 1 article', status: 'failed', startedAt: '2026-12-24T01:00:00Z', endedAt: '2026-12-24T01:00:20Z', error: 'MEDIA_PICK_FAILED' }])
   assert.deepEqual(labJobRecords(manual).map(r => [r.job, r.status]), [[MEDIA_PLACE_JOB, 'failed']])
+})
+
+test('panel suggestions: H1–H3 with placed media kept, same prompt after placing media, only verified ids returned', () => {
+  const draft = '# Patient Animation Guide\n\nIntro on patient animation.\n\n## Storyboard Stage\n\nThe storyboard fixes frames.\n\n### Storyboard Review\n\nPatients check the storyboard.'
+  const library = [
+    item({ id: 'hero', url: 'https://x.test/hero.jpg', title: 'Patient animation hero', alt: 'Animated patient explainer' }),
+    item({ id: 'story', url: 'https://x.test/story.jpg', title: 'Storyboard frames', alt: 'Storyboard for a patient video' }),
+    item({ id: 'vid', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', kind: 'video', provider: 'youtube', title: 'Storyboard to animation process' }),
+  ]
+  const options = { maxLevel: 3, includePlaced: true }
+  const slots = mediaSlots(draft, library, 'patient animation', 8, options)
+  assert.deepEqual(slots.map(s => s.heading), ['Patient Animation Guide (top of article)', 'Storyboard Stage', 'Storyboard Review'])
+  const withMedia = insertMedia(draft, draftSections(draft)[1].line, library[1])
+  assert.equal(mediaSuggestionsPrompt(mediaSlots(withMedia, library, 'patient animation', 8, options)), mediaSuggestionsPrompt(slots), 'placing media does not change the prompt, so the cached answer is reused')
+  assert.deepEqual(verifiedMediaSuggestions(slots, [
+    { section: slots[1].index, mediaIds: ['vid', 'vid', 'story', 'hero', 'ghost'] },
+    { section: slots[1].index, mediaIds: ['story'] },   // second entry for the same section
+    { section: 42, mediaIds: ['hero'] },                 // unknown section
+    { section: slots[2].index, mediaIds: [] },
+  ]), [{ section: slots[1].index, mediaIds: ['vid', 'story'] }, { section: slots[2].index, mediaIds: [] }])
+  assert.deepEqual(verifiedMediaSuggestions(slots, null), [])
+  const run = storedLabRuns([{ runId: 's1', job: MEDIA_SUGGEST_JOB, workload: 'Media Library · 1 article', status: 'success', startedAt: '2026-12-24T02:00:00Z', endedAt: '2026-12-24T02:00:50Z', items: { total: 3, succeeded: 2 } }])
+  assert.deepEqual(labJobRecords(run).map(r => [r.job, r.status, r.valid]), [[MEDIA_SUGGEST_JOB, 'completed', true]])
 })

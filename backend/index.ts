@@ -1,12 +1,12 @@
 import { isArticleCompleted } from "../src/lib/workflowGuards.ts"
 import { aiApproval, pipelineSettings, rerunPatch, type RerunGate } from "../src/lib/pipeline.ts"
 import {jobFailure, monitoring} from './monitoring.ts';
-import { BATCH_ARTICLE_JOB, CLASSIFY_PLAN_JOB, SITEMAP_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, MEDIA_VIDEO_IMPORT_JOB, MEDIA_PLACE_JOB, batchStepLabels, type BatchStepKey, type BatchStepRun } from './batchSteps.ts';
+import { BATCH_ARTICLE_JOB, CLASSIFY_PLAN_JOB, SITEMAP_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, MEDIA_VIDEO_IMPORT_JOB, MEDIA_PLACE_JOB, MEDIA_SUGGEST_JOB, batchStepLabels, type BatchStepKey, type BatchStepRun } from './batchSteps.ts';
 import { CHUNK_MAX_TOKENS, CONTENT_PLAN_CLASSIFIER_VERSION, classifierPrompt, itemsOf, mergeDuplicateTopics, numberedLines, planItemsFromPicks, promptSettingsOf, splitPlanChunks, stableItemId } from './contentPlanClassifier.ts';
 import { normalizeContentPlanSettings, type ContentPlanSettings } from '../shared/contentPlanSettings.ts';
 import { convertStepRunsToTelemetryStages, sendArticleRunTelemetry } from "./telemetry.ts";
 import { outlineReviewInstruction } from '../src/lib/outlineQuality.ts';
-import { applyMediaPlacements, mediaId, mediaPlacementJsonSchema, mediaSlots, mediaSlotsPrompt, mergeMedia, oembedEndpoint, parseWordPressMediaExport, sanitizeWordPressItem, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts';
+import { applyMediaPlacements, mediaId, mediaPlacementJsonSchema, mediaSlots, mediaSlotsPrompt, mediaSuggestionsJsonSchema, mediaSuggestionsPrompt, verifiedMediaSuggestions, mergeMedia, oembedEndpoint, parseWordPressMediaExport, sanitizeWordPressItem, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts';
 import { readOutlineStructures, resolveOutlineSelection, outlineSelectionUpdates, outlineStructurePrompt, validateOutlineStructure, buildOutlineTask, normalizeHeadingLevels, outlineWordTarget, sectionTargetWords, isParentSection, unsupportedHeadingClaims, headingClaimErrors, HEADING_CLAIM_RULE } from '../shared/outlineStructures.ts';
 import "dotenv/config"
 import { authProvider, AuthService, AuthError } from "./authService.ts"
@@ -5723,6 +5723,37 @@ async function placeArticleMedia(article: any, draft: string, max: number, onSta
   const result = applyMediaPlacements(draft, slots, parseJsonObject(response.content)?.placements, max)
   return { draft: result.draft, slots: slots.length, placed: result.placed, response }
 }
+
+/**
+ * Final Article › Media suggestions: for H1–H3, the code takes eight candidates each, the AI Review model keeps up to two
+ * per section, best first. The draft comes from the panel. Placed media stays in the prompt, so inserting or removing
+ * media gives the same prompt and the cached answer; only a run that called the AI is logged (own lab run).
+ */
+app.post("/api/articles/:id/media-suggestions", async (req, res) => {
+  const startedAt = new Date().toISOString()
+  try {
+    const article = await kvGet<any>(`${ARTICLE_PREFIX}${req.params.id}`)
+    const draft = typeof req.body?.draft === "string" ? req.body.draft.slice(0, 200_000) : article?.draft
+    if (!article || !draft) return res.status(404).json({ error: "Bài chưa có bài viết để gợi ý media." })
+    const slots = mediaSlots(draft, await loadMediaLibrary(), [primaryKeyword(article), article.keywords].filter(Boolean).join(" "), 8, { maxLevel: 3, includePlaced: true })
+    if (!slots.length) return res.json({ suggestions: [] })
+    let response: any
+    try {
+      response = await runBatchModel(article, 4, mediaSuggestionsPrompt(slots), true, 4000, mediaSuggestionsJsonSchema, "recovery", { skipDocumentContext: true, modelTask: "review", requireCompleteJson: true, withoutWorkflowRules: true })
+    } catch (error) {
+      await saveLabRun({ runId: crypto.randomUUID(), job: MEDIA_SUGGEST_JOB, workload: "Media Library · 1 article", status: "failed", startedAt, endedAt: new Date().toISOString(), error: "MEDIA_SUGGEST_FAILED" })
+      throw error
+    }
+    const suggestions = verifiedMediaSuggestions(slots, parseJsonObject(response.content)?.suggestions)
+    if (!response.cacheHit) {
+      await saveArticleCheckpoint(article, { aiUsageByStep: { ...article.aiUsageByStep, 4: [...(article.aiUsageByStep?.[4] ?? []), batchUsage(4, response.provider ?? "unknown", response)].slice(-50) } })
+      await saveLabRun({ runId: crypto.randomUUID(), job: MEDIA_SUGGEST_JOB, workload: "Media Library · 1 article", status: "success", startedAt, endedAt: new Date().toISOString(), items: { total: slots.length, succeeded: suggestions.filter((item) => item.mediaIds.length).length } })
+    }
+    res.json({ suggestions, cached: Boolean(response.cacheHit) })
+  } catch (error) {
+    res.status(422).json({ error: error instanceof Error ? error.message : String(error) })
+  }
+})
 
 /** One finished article: proposes the draft with media placed (the CRM saves it like a hand edit). Own lab run. */
 app.post("/api/articles/:id/media-placement", async (req, res) => {

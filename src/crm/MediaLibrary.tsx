@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
-import { addMediaVideos, approveMediaItems, deleteMediaItem, fetchMediaLibrary, importWordPressMedia, proposeArticleMedia, updateMediaItem } from "../lib/db"
-import { draftSections, insertMedia, mediaMarkdown, parseWordPressMediaExport, rankMedia, removeMedia, type MediaItem } from "../lib/mediaLibrary"
+import { addMediaVideos, approveMediaItems, deleteMediaItem, fetchMediaLibrary, importWordPressMedia, proposeArticleMedia, suggestArticleMedia, updateMediaItem } from "../lib/db"
+import { draftSections, draftWithoutMedia, insertMedia, mediaMarkdown, parseWordPressMediaExport, rankMedia, removeMedia, type MediaItem } from "../lib/mediaLibrary"
 import { useI18n } from "../lib/i18n"
 import { I, confirmDiscard, toast, toastErr, trackHandoff } from "./ui"
 
@@ -205,11 +205,12 @@ function AddVideos({ railwayUrl, onAdded }: { railwayUrl: string; onAdded: (item
 }
 
 /**
- * Final Article › Media: for every heading of the draft, the media already placed there and up to two approved
- * suggestions (shared words with the heading; the H1 also uses the article keywords). Insert puts the media after
- * the section's first paragraph and saves the draft; a search replaces the suggestions with matches for it.
+ * Final Article › Media: for every heading of the draft, the media already placed there and up to two suggestions the
+ * AI chose from code-ranked approved candidates (H1–H3). Insert puts the media after the section's first paragraph and
+ * saves the draft; a search replaces the suggestions with word matches. The AI is asked again only when the text
+ * changes (placing media does not), and the server answers repeats from its cache.
  */
-export function ArticleMediaPanel({ articleId, draft, keywords, canEdit, onSaveDraft }: { articleId: string; draft: string; keywords: string; canEdit: boolean; onSaveDraft: (draft: string) => Promise<boolean> }) {
+export function ArticleMediaPanel({ articleId, draft, canEdit, onSaveDraft }: { articleId: string; draft: string; canEdit: boolean; onSaveDraft: (draft: string) => Promise<boolean> }) {
   const { tr } = useI18n()
   const { items, loaded } = useMediaLibrary()
   const [query, setQuery] = useState("")
@@ -218,6 +219,21 @@ export function ArticleMediaPanel({ articleId, draft, keywords, canEdit, onSaveD
   const byUrl = useMemo(() => new Map(items.map(item => [item.url, item])), [items])
   const placed = useMemo(() => new Set(sections.flatMap(section => section.media)), [sections])
   const approved = items.filter(item => item.approved).length
+  const byId = useMemo(() => new Map(items.map(item => [item.id, item])), [items])
+  const text = useMemo(() => draftWithoutMedia(draft), [draft])
+  const [ai, setAi] = useState<{ status: "loading" | "ready" | "error"; byIndex: Map<number, string[]>; error?: string }>({ status: "loading", byIndex: new Map() })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!loaded || !approved) return
+    let stale = false
+    setAi({ status: "loading", byIndex: new Map() })
+    trackHandoff(performance.now(), () => suggestArticleMedia(articleId, draft)).then(
+      result => { if (!stale) setAi({ status: "ready", byIndex: new Map(result.suggestions.map(entry => [entry.section, entry.mediaIds])) }) },
+      error => { if (!stale) setAi({ status: "error", byIndex: new Map(), error: error instanceof Error ? error.message : String(error) }) },
+    )
+    return () => { stale = true }
+    // Keyed on the text without media: inserting or removing media keeps the suggestions.
+  }, [articleId, text, loaded, approved, attempt])
   const change = async (eventTimeStamp: number, next: string) => {
     if (busy || next === draft) return
     setBusy(true)
@@ -238,12 +254,15 @@ export function ArticleMediaPanel({ articleId, draft, keywords, canEdit, onSaveD
   if (!loaded) return <div className="muted" style={{ padding: 8 }}><I n="loader-2" /> {tr("Đang tải Media Library…", "Loading the Media Library…")}</div>
   if (!approved) return <div className="muted" style={{ padding: 8 }}>{tr("Media Library chưa có media nào được duyệt.", "No approved media in the Media Library yet.")} <a href="#/objects/media">Media Library</a></div>
   return <>
-    <div style={{ padding: "0 0 8px" }}><input className="inp" aria-label={tr("Tìm media", "Search media")} placeholder={tr("Tìm media (để trống = gợi ý theo heading)", "Search media (empty = suggestions by heading)")} value={query} onChange={event => setQuery(event.target.value)} /></div>
+    <div style={{ padding: "0 0 8px" }}><input className="inp" aria-label={tr("Tìm media", "Search media")} placeholder={tr("Tìm media (để trống = AI gợi ý theo heading)", "Search media (empty = AI suggestions per heading)")} value={query} onChange={event => setQuery(event.target.value)} /></div>
     {canEdit && <button className="btn" style={{ marginBottom: 8 }} disabled={busy} onClick={event => void autoPick(event.timeStamp)} title={tr("AI chọn tối đa một media cho mỗi H2 và đầu bài, trong các media đã duyệt", "AI picks at most one approved media per H2 and the top")}><I n={busy ? "loader-2" : "sparkles"} />{busy ? tr("Đang chọn…", "Picking…") : tr("Tự chọn media", "Pick media automatically")}</button>}
     {!canEdit && <div className="muted" style={{ padding: "0 0 8px" }}>{tr("Chỉ người được sửa bài mới chèn được media.", "Only editors can insert media.")}</div>}
-    {sections.map(section => {
-      const text = query.trim() || (section.level === 1 ? `${section.heading} ${keywords}` : section.heading)
-      const suggestions = rankMedia(items, text, 2, placed)
+    {!query.trim() && ai.status === "loading" && <div className="muted" style={{ padding: "0 0 8px" }}><I n="loader-2" /> {tr("AI đang chọn gợi ý cho từng heading…", "AI is choosing suggestions for each heading…")}</div>}
+    {!query.trim() && ai.status === "error" && <div style={{ padding: "0 0 8px", color: "var(--danger)" }}>{ai.error} <button className="btn" onClick={() => setAttempt(n => n + 1)}><I n="refresh" />{tr("Thử lại", "Retry")}</button></div>}
+    {sections.map((section, index) => {
+      const suggestions = query.trim()
+        ? rankMedia(items, query, 2, placed)
+        : (ai.byIndex.get(index) ?? []).map(id => byId.get(id)).filter((item): item is MediaItem => Boolean(item) && !placed.has(item!.url))
       return <div key={section.line} className="media-sec">
         <div className="media-sec-head" title={section.heading}>{section.level === 1 ? tr("Đầu bài", "Top of article") : section.heading}</div>
         {section.media.map(url => { const item = byUrl.get(url); return <div key={url} className="media-row placed">
@@ -256,7 +275,7 @@ export function ArticleMediaPanel({ articleId, draft, keywords, canEdit, onSaveD
           <span className="grow" title={[item.title, item.alt].filter(Boolean).join(" · ")}>{item.title}</span>
           {canEdit && <button className="btn" disabled={busy} onClick={event => void change(event.timeStamp, insertMedia(draft, section.line, item))}><I n="plus" />{tr("Chèn", "Insert")}</button>}
         </div>)}
-        {!section.media.length && !suggestions.length && <div className="muted media-none">{tr("Không có media phù hợp", "No matching media")}</div>}
+        {!section.media.length && !suggestions.length && (query.trim() || ai.status === "ready") && <div className="muted media-none">{tr("Không có media phù hợp", "No matching media")}</div>}
       </div>
     })}
     <div className="muted" style={{ fontSize: 12, padding: "8px 0" }}>{tr("Ảnh dán sang WordPress thành block Image; link YouTube đứng riêng một dòng thành video nhúng.", "Images paste into WordPress as Image blocks; a YouTube link on its own line becomes an embed.")}</div>

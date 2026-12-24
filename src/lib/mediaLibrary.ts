@@ -235,12 +235,14 @@ export type MediaSlot = { index: number; line: number; heading: string; excerpt:
  * each with up to `perSection` approved items ranked on its heading and first words. Images need alt text.
  * The AI later picks at most one candidate per section; nothing outside these lists can be placed.
  */
-export function mediaSlots(draft: string, items: MediaItem[], keywords: string, perSection = 5): MediaSlot[] {
+export function mediaSlots(draft: string, items: MediaItem[], keywords: string, perSection = 5, options: { maxLevel?: number; includePlaced?: boolean } = {}): MediaSlot[] {
   const usable = items.filter(item => item.approved && (item.kind === 'video' || Boolean(item.alt)))
   const lines = draft.split(/\r?\n/)
-  const placed = new Set(draftSections(draft).flatMap(section => section.media))
+  // Suggestions (includePlaced) keep sections that have media and their media as candidates, so placing or removing
+  // media never changes the prompt and the cached answer stays valid.
+  const placed = new Set(options.includePlaced ? [] : draftSections(draft).flatMap(section => section.media))
   return draftSections(draft).flatMap((section, index, all) => {
-    if (section.level > 2 || section.media.length) return []
+    if (section.level > (options.maxLevel ?? 2) || (!options.includePlaced && section.media.length)) return []
     const end = all.find((next, i) => i > index && next.level <= Math.max(section.level, 2))?.line ?? lines.length
     const excerpt = lines.slice(section.line + 1, end).filter(line => line.trim() && !/^#{1,4}\s/.test(line) && !parseMediaLine(line)).join(' ').replace(/[*_|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300)
     const text = `${section.heading} ${section.level === 1 ? keywords : ''} ${excerpt.split(' ').slice(0, 30).join(' ')}`
@@ -281,4 +283,34 @@ export function applyMediaPlacements(draft: string, slots: MediaSlot[], picks: u
   let next = draft
   for (const { slot, item } of [...chosen].sort((a, b) => b.slot.line - a.slot.line)) next = insertMedia(next, slot.line, item)
   return { draft: next, placed: chosen.map(({ slot, item }) => ({ heading: slot.heading, mediaId: item.id, url: item.url })) }
+}
+
+/* ─── AI suggestions under each heading (Final Article › Media) ─── */
+
+/** Prompt for the panel suggestions: up to two candidates per section, best first, or none. */
+export function mediaSuggestionsPrompt(slots: MediaSlot[]) {
+  return [
+    'For each section of this article, choose up to 2 candidates that best illustrate what the section explains, best first. Return an empty list for a section when no candidate fits.',
+    'Judge by what the section says, not by shared words alone. Do not choose logos, screenshots or work of other companies unless the section is about that company. A video that shows the process the section explains ranks high.',
+    `SECTIONS: ${JSON.stringify(slots.map(slot => ({ section: slot.index, heading: slot.heading, excerpt: slot.excerpt, candidates: slot.candidates.map(item => ({ id: item.id, type: item.kind, title: item.title, alt: item.alt, caption: item.caption })) })))}`,
+    'Return only JSON: {"suggestions":[{"section":number,"mediaIds":[string]}]}. Use only section numbers and candidate ids listed for that section.',
+  ].join('\n\n')
+}
+
+export const mediaSuggestionsJsonSchema: Record<string, unknown> = {
+  type: 'object', additionalProperties: false, required: ['suggestions'],
+  properties: { suggestions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['section', 'mediaIds'], properties: { section: { type: 'integer' }, mediaIds: { type: 'array', items: { type: 'string' } } } } } },
+}
+
+/** Suggestions the code can verify: a listed section, ids from its own candidates, no repeat, at most two each. */
+export function verifiedMediaSuggestions(slots: MediaSlot[], raw: unknown) {
+  const out: Array<{ section: number; mediaIds: string[] }> = []
+  for (const entry of Array.isArray(raw) ? raw : []) {
+    const slot = slots.find(item => item.index === Number((entry as any)?.section))
+    if (!slot || out.some(item => item.section === slot.index)) continue
+    const allowed = new Set(slot.candidates.map(item => item.id))
+    const ids = [...new Set((Array.isArray((entry as any)?.mediaIds) ? (entry as any).mediaIds : []).map(String))].filter(id => allowed.has(id as string)).slice(0, 2) as string[]
+    out.push({ section: slot.index, mediaIds: ids })
+  }
+  return out
 }

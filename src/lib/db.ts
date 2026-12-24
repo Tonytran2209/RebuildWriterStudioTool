@@ -526,6 +526,10 @@ export async function approveMediaItems(ids: string[], approved: boolean, railwa
 export async function proposeArticleMedia(articleId: string, railwayUrl?: string): Promise<{ draft: string; slots: number; placed: Array<{ heading: string; mediaId: string; url: string }> }> {
   return railwayRequest(`/api/articles/${encodeURIComponent(articleId)}/media-placement`, { method: "POST" }, railwayUrl)
 }
+/** AI suggestions under each heading of this draft (up to two media per section, best first). */
+export async function suggestArticleMedia(articleId: string, draft: string, railwayUrl?: string): Promise<{ suggestions: Array<{ section: number; mediaIds: string[] }>; cached?: boolean }> {
+  return railwayRequest(`/api/articles/${encodeURIComponent(articleId)}/media-suggestions`, jsonRequest("POST", { draft }), railwayUrl)
+}
 export async function deleteMediaItem(id: string, railwayUrl?: string): Promise<void> {
   await railwayRequest(`/api/media-library/${encodeURIComponent(id)}`, { method: "DELETE" }, railwayUrl)
 }
