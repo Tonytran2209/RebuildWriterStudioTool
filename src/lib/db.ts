@@ -509,9 +509,9 @@ export type MediaImportResult = { found: number; added: number; updated: number;
 export async function fetchMediaLibrary(railwayUrl?: string): Promise<MediaItem[]> {
   return (await railwayRequest<{ items: MediaItem[] }>("/api/media-library", undefined, railwayUrl)).items
 }
-/** Sends a WordPress export file (WP Admin › Tools › Export › Media) as text. */
-export async function importWordPressMedia(xml: string, fileName: string, railwayUrl?: string): Promise<MediaImportResult> {
-  return railwayRequest<MediaImportResult>("/api/media-library/wordpress-import", jsonRequest("POST", { xml, fileName }), railwayUrl)
+/** Images parsed from a WordPress export file (WP Admin › Tools › Export › Media) in the browser; the server checks each again. */
+export async function importWordPressMedia(items: MediaItem[], fileName: string, railwayUrl?: string): Promise<MediaImportResult> {
+  return railwayRequest<MediaImportResult>("/api/media-library/wordpress-import", jsonRequest("POST", { items, fileName }), railwayUrl)
 }
 export async function addMediaVideos(urls: string[], railwayUrl?: string): Promise<MediaImportResult> {
   return railwayRequest<MediaImportResult>("/api/media-library/videos", jsonRequest("POST", { urls }), railwayUrl)

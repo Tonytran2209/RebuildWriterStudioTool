@@ -6,7 +6,7 @@ import { CHUNK_MAX_TOKENS, CONTENT_PLAN_CLASSIFIER_VERSION, classifierPrompt, it
 import { normalizeContentPlanSettings, type ContentPlanSettings } from '../shared/contentPlanSettings.ts';
 import { convertStepRunsToTelemetryStages, sendArticleRunTelemetry } from "./telemetry.ts";
 import { outlineReviewInstruction } from '../src/lib/outlineQuality.ts';
-import { mediaId, mergeMedia, oembedEndpoint, parseWordPressMediaExport, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts';
+import { mediaId, mergeMedia, oembedEndpoint, parseWordPressMediaExport, sanitizeWordPressItem, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts';
 import { readOutlineStructures, resolveOutlineSelection, outlineSelectionUpdates, outlineStructurePrompt, validateOutlineStructure, buildOutlineTask, normalizeHeadingLevels, outlineWordTarget, sectionTargetWords, isParentSection, unsupportedHeadingClaims, headingClaimErrors, HEADING_CLAIM_RULE } from '../shared/outlineStructures.ts';
 import "dotenv/config"
 import { authProvider, AuthService, AuthError } from "./authService.ts"
@@ -101,7 +101,10 @@ if (process.env.AUTH_TRUST_PROXY_HOPS) {
 databaseProvider() // Reject invalid providers explicitly; DATABASE_URL never chooses the provider.
 
 app.use(cors({ origin: authProvider() === "postgres" ? appOrigin() : process.env.CORS_ORIGIN || true, credentials: true }))
-app.use(express.json({ limit: "10mb" }))
+// The Media Library import sends the images of a whole WordPress export (over 10,000 items) and parses its own body.
+const MEDIA_IMPORT_PATH = "/api/media-library/wordpress-import"
+const defaultJson = express.json({ limit: "10mb" })
+app.use((req, res, next) => req.path === MEDIA_IMPORT_PATH ? next() : defaultJson(req, res, next))
 // Mac CLI runner (Claude Code / Codex): its own token, outside the user-session auth on /api.
 app.use("/runner", localRunnerRouter(async () => maxParallelOf((await kvGet<any>("writer:config"))?.pipeline)))
 // Read endpoints can populate caches or projections, so freeze every API route
@@ -5572,17 +5575,24 @@ app.get("/api/media-library", async (_req, res) => {
   catch (error) { res.status(500).json({ error: error instanceof Error ? error.message : String(error) }) }
 })
 
-/** WordPress export file (WP Admin › Tools › Export › Media), sent as its XML text. Logged as its own lab run. */
-app.post("/api/media-library/wordpress-import", async (req, res) => {
+/**
+ * WordPress export file (WP Admin › Tools › Export › Media). The browser parses it (a full media export is tens of MB)
+ * and sends `items`; each one is checked again here. A small file may still be sent whole as `xml`. Own lab run.
+ */
+app.post(MEDIA_IMPORT_PATH, express.json({ limit: "25mb" }), async (req, res) => {
   const xml = String(req.body?.xml ?? "")
+  const sent: unknown[] | null = Array.isArray(req.body?.items) ? req.body.items : null
   const fileName = compactText(String(req.body?.fileName ?? "WordPress export"), 120)
   let run: any = null
   try {
-    if (!xml.trim()) return res.status(400).json({ error: "xml is required." })
+    if (!xml.trim() && !sent) return res.status(400).json({ error: "items or xml is required." })
     run = { runId: crypto.randomUUID(), job: MEDIA_WP_IMPORT_JOB, workload: `Media Library · ${fileName}`, status: "running", startedAt: new Date().toISOString(), endedAt: null }
     await saveLabRun(run)
     let parsed: MediaItem[]
-    try { parsed = parseWordPressMediaExport(xml) } catch (error) {
+    try {
+      const now = new Date().toISOString()
+      parsed = sent ? sent.map((item) => sanitizeWordPressItem(item, now)).filter((item): item is MediaItem => Boolean(item)) : parseWordPressMediaExport(xml)
+    } catch (error) {
       await saveLabRun({ ...run, status: "failed", endedAt: new Date().toISOString(), error: "NOT_WXR" })
       return res.status(422).json({ error: error instanceof Error ? error.message : String(error) })
     }

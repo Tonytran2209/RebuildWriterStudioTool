@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { draftSections, draftWithoutMedia, insertMedia, mediaMarkdown, mergeMedia, parseMediaLine, parseWordPressMediaExport, rankMedia, removeMedia, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts'
+import { sanitizeWordPressItem, draftSections, draftWithoutMedia, insertMedia, mediaMarkdown, mergeMedia, parseMediaLine, parseWordPressMediaExport, rankMedia, removeMedia, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts'
 import { markdownToHtml } from '../src/lib/draftExport.ts'
 import { labJobRecords, storedLabRuns } from './jobHistory.ts'
 import { MEDIA_VIDEO_IMPORT_JOB, MEDIA_WP_IMPORT_JOB } from './batchSteps.ts'
@@ -87,4 +87,12 @@ test('media import runs are reported as their own jobs: success, failure with co
     ['m4', 'success', null, '2026-12-23T03:00:00.000Z', null, null, null],
   ])
   assert.deepEqual(labJobRecords(runs).map(r => [r.job, r.status, r.valid]), [[MEDIA_WP_IMPORT_JOB, 'completed', true], [MEDIA_VIDEO_IMPORT_JOB, 'failed', false], [MEDIA_WP_IMPORT_JOB, 'completed', true]])
+})
+
+test('items parsed in the browser are checked again on the server', () => {
+  const ok = sanitizeWordPressItem({ url: 'https://site.test/a.webp', title: ' <b>Hero</b> ', alt: '', caption: 'Cap', wpId: 9, approved: false, kind: 'video', id: 'forged' }, 'now')!
+  assert.deepEqual([ok.id.startsWith('media-'), ok.kind, ok.provider, ok.title, ok.alt, ok.caption, ok.wpId, ok.approved], [true, 'image', 'wordpress', 'Hero', undefined, 'Cap', 9, true])
+  assert.equal(sanitizeWordPressItem({ url: 'javascript:alert(1)//x.png' }), null)
+  assert.equal(sanitizeWordPressItem({ url: 'https://site.test/file.pdf' }), null)
+  assert.equal(sanitizeWordPressItem({ url: 'https://site.test/b.png', alt: 'x', approved: true, wpId: -1 })!.wpId, undefined)
 })

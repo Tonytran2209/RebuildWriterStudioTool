@@ -80,6 +80,23 @@ export function parseWordPressMediaExport(xml: string, now = new Date().toISOStr
   return items
 }
 
+/**
+ * One image item parsed in the browser (large exports are read there and only the items are sent), checked again on
+ * the server: http(s) image URL, trimmed fields, the ID from the URL and the approval rule recomputed.
+ */
+export function sanitizeWordPressItem(raw: any, now = new Date().toISOString()): MediaItem | null {
+  const url = String(raw?.url ?? '').trim()
+  if (!/^https?:\/\/\S+$/i.test(url) || !IMAGE_FILE.test(url) || url.length > 2000) return null
+  const text = (value: unknown, max: number) => plain(String(value ?? '')).slice(0, max) || undefined
+  const alt = text(raw.alt, 300), caption = text(raw.caption, 500)
+  return {
+    id: mediaId(url), kind: 'image', provider: 'wordpress', url,
+    title: text(raw.title, 300) ?? url.split('/').pop()!, alt, caption, description: text(raw.description, 500),
+    wpId: Number.isInteger(raw.wpId) && raw.wpId > 0 ? raw.wpId : undefined,
+    topics: [], approved: Boolean(alt || caption), addedAt: now, updatedAt: now,
+  }
+}
+
 /** YouTube or Wistia video in a canonical form, or null for any other URL. */
 export function videoFromUrl(raw: string): { provider: 'youtube' | 'wistia'; videoId: string; url: string } | null {
   let url: URL
@@ -124,6 +141,13 @@ export function mergeMedia(existing: MediaItem[], incoming: MediaItem[]) {
 
 const STOP = new Set('a an and are as at be by for from how in into is it of on or our the this to vs what when which why with your you'.split(' '))
 const terms = (text: string) => new Set(text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 2 && !STOP.has(word)))
+// Words of each media item, worked out once per item object (a library can hold over 10,000 images).
+const itemTerms = new WeakMap<MediaItem, Set<string>>()
+const termsOf = (item: MediaItem) => {
+  let own = itemTerms.get(item)
+  if (!own) itemTerms.set(item, own = terms([item.title, item.alt, item.caption, item.description, ...item.topics].filter(Boolean).join(' ')))
+  return own
+}
 
 /**
  * Approved media ranked for one section: shared words between the section text (heading, keywords) and the
@@ -134,7 +158,7 @@ export function rankMedia(items: MediaItem[], text: string, limit = 3, exclude: 
   return items
     .filter(item => item.approved && !exclude.has(item.url))
     .map(item => {
-      const own = terms([item.title, item.alt, item.caption, item.description, ...item.topics].filter(Boolean).join(' '))
+      const own = termsOf(item)
       let score = 0
       for (const word of wanted) if (own.has(word)) score++
       return { item, score }

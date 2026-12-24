@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { addMediaVideos, approveMediaItems, deleteMediaItem, fetchMediaLibrary, importWordPressMedia, updateMediaItem } from "../lib/db"
-import { draftSections, insertMedia, mediaMarkdown, rankMedia, removeMedia, type MediaItem } from "../lib/mediaLibrary"
+import { draftSections, insertMedia, mediaMarkdown, parseWordPressMediaExport, rankMedia, removeMedia, type MediaItem } from "../lib/mediaLibrary"
 import { useI18n } from "../lib/i18n"
 import { I, confirmDiscard, toast, toastErr, trackHandoff } from "./ui"
 
@@ -41,7 +41,6 @@ export default function MediaLibraryPage({ railwayUrl, isAdmin, header }: { rail
   const [importing, setImporting] = useState(false)
   const [bulk, setBulk] = useState(false)
   const file = useRef<HTMLInputElement>(null)
-  const pickTime = useRef(0)
 
   const rows = useMemo(() => {
     const q = filter.trim().toLowerCase()
@@ -53,11 +52,14 @@ export default function MediaLibraryPage({ railwayUrl, isAdmin, header }: { rail
   const approvedCount = items.filter(item => item.approved).length
   const filtered = kind !== "all" || state !== "all" || filter.trim() !== ""
 
-  const importFile = async (selected: File | undefined) => {
+  const importFile = async (selected: File | undefined, eventTimeStamp: number) => {
     if (!selected || importing) return
     setImporting(true)
     try {
-      const result = await trackHandoff(pickTime.current || performance.now(), async () => importWordPressMedia(await selected.text(), selected.name, railwayUrl))
+      // Read here: a full media export is tens of MB, only the image list (a few MB) goes to the server.
+      const parsed = parseWordPressMediaExport(await selected.text())
+      if (!parsed.length) throw new Error(tr("File không có ảnh nào (chỉ đọc ảnh jpg, png, gif, webp, avif, svg).", "The file has no images (jpg, png, gif, webp, avif, svg)."))
+      const result = await trackHandoff(eventTimeStamp, () => importWordPressMedia(parsed, selected.name, railwayUrl))
       setItems(result.items)
       toast(tr(`Đã đọc ${result.found} ảnh: thêm ${result.added}, cập nhật ${result.updated}.`, `Read ${result.found} images: ${result.added} added, ${result.updated} updated.`))
     } catch (error) { toastErr(error) }
@@ -80,8 +82,8 @@ export default function MediaLibraryPage({ railwayUrl, isAdmin, header }: { rail
   }
 
   const actions = isAdmin && <>
-    <input ref={file} type="file" accept=".xml,text/xml,application/xml" hidden onChange={event => void importFile(event.target.files?.[0])} />
-    <button className="btn" disabled={importing} onClick={event => { pickTime.current = event.timeStamp; file.current?.click() }} title={tr("WP Admin › Tools › Export › Media, rồi chọn file XML vừa tải", "WP Admin › Tools › Export › Media, then pick the downloaded XML")}>
+    <input ref={file} type="file" accept=".xml,text/xml,application/xml" hidden onChange={event => void importFile(event.target.files?.[0], event.timeStamp)} />
+    <button className="btn" disabled={importing} onClick={() => file.current?.click()} title={tr("WP Admin › Tools › Export › Media, rồi chọn file XML vừa tải", "WP Admin › Tools › Export › Media, then pick the downloaded XML")}>
       <I n={importing ? "loader-2" : "brand-wordpress"} /><span>{importing ? tr("Đang nhập…", "Importing…") : tr("Nhập ảnh WordPress", "Import WordPress images")}</span></button>
     <button className="btn primary" onClick={() => setAdding(true)}><I n="video-plus" /><span>{tr("Thêm video", "Add videos")}</span></button>
   </>
