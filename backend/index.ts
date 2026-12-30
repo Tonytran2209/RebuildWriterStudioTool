@@ -71,7 +71,7 @@ import { RULE_ROLES, gateStandardsDocs, gateBrandContextDocs } from "../shared/g
 import { resolveGateSettings, sanitizeGateSettings } from "../shared/gateSettings.ts"
 import { DEFAULT_CONCLUSION_HEADING, conclusionHeadingOf, conclusionHeadingPattern } from "../src/lib/draftFormat.ts"
 import { SPEC_MAP_INSTRUCTION, autoPageTypeInstruction, batchPageTypeInstruction, specMapFields } from "../src/lib/specMaps.ts"
-import { INVENTORY_LIST_COLUMNS, discoverSiteUrls, fetchPublicPage, inventoryListRecord, scanWebsiteUrl, selectWebsiteCandidates } from "./websiteInventory.ts"
+import { INVENTORY_LIST_COLUMNS, discoverSiteUrls, fetchPublicPage, inventoryListRecord, keepPreviousSummary, scanWebsiteUrl, selectWebsiteCandidates } from "./websiteInventory.ts"
 import {
   agentLibraryStatus,
   retrieveAgentLibraryContext,
@@ -5077,6 +5077,12 @@ function websiteRowToRecord(row: any) {
   }
 }
 
+async function loadWebsiteInventoryRecord(id: string): Promise<any | undefined> {
+  return await hasWebsiteInventoryTable()
+    ? (await tableSelect<any>("website_content_inventory", (query) => query.eq("id", id).limit(1))).map(websiteRowToRecord)[0]
+    : ((await kvGet<any[]>("writer:website-inventory:fallback")) ?? []).find((item: any) => item.id === id)
+}
+
 async function loadWebsiteInventory(): Promise<any[]> {
   if (await hasWebsiteInventoryTable()) {
     const rows = await tableSelect<any>("website_content_inventory", (query) =>
@@ -5326,6 +5332,7 @@ async function processWebsiteInventoryUrl(url: string, summarize = true, provide
       ...record,
       crawlStatus: record.status === "broken" ? "failed" : "complete",
     }
+    record = keepPreviousSummary(record, await loadWebsiteInventoryRecord(record.id).catch(() => null))
     await persistWebsiteInventoryRecord(record)
     return record
 }
@@ -5423,6 +5430,7 @@ async function runWebsiteInventoryJob(jobId: string) {
             lastChecked: new Date().toISOString(),
             lastError: error instanceof Error ? error.message : String(error),
           }
+          record = keepPreviousSummary(record, await loadWebsiteInventoryRecord(record.id).catch(() => null))
           await persistWebsiteInventoryRecord(record)
         }
         job = await updateWebsiteJob(jobId, (current) => {
@@ -5813,9 +5821,7 @@ app.get("/api/website-inventory", async (req, res) => {
 // One full record (summary, anchors, key claims) for the page side panel.
 app.get("/api/website-inventory/:id", async (req, res) => {
   try {
-    const record = await hasWebsiteInventoryTable()
-      ? (await tableSelect<any>("website_content_inventory", (query) => query.eq("id", req.params.id).limit(1))).map(websiteRowToRecord)[0]
-      : ((await kvGet<any[]>("writer:website-inventory:fallback")) ?? []).find((item: any) => item.id === req.params.id)
+    const record = await loadWebsiteInventoryRecord(req.params.id)
     if (!record) return res.status(404).json({ error: "Website inventory page not found." })
     res.json({ record })
   } catch (error) {

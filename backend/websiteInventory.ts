@@ -387,3 +387,15 @@ export function inventoryListRecord(record: any) {
   const { summary, description, internalLinkAnchors, keyClaims, contentFingerprint, classificationConfidence, audience, language, aiSummaryVersion, extractedContent, ...light } = record ?? {}
   return { ...light, hasSummary: Boolean(summary || record?.summarizedAt) }
 }
+
+const SUMMARY_FIELDS = ["summary", "contentType", "primaryTopic", "topics", "services", "audience", "searchIntent", "internalLinkAnchors", "keyClaims", "language", "classificationConfidence", "aiModel", "aiSummaryVersion", "summarizedAt", "summarySource"] as const
+/**
+ * A rescan that made no new summary (AI daily limit, AI error, crawl error) keeps the page's previous summary and
+ * classification instead of saving the page without them. A scan that made a summary is returned unchanged.
+ */
+export function keepPreviousSummary<T extends Record<string, any>>(record: T, previous: Record<string, any> | null | undefined): T {
+  if (record.summary || !previous?.summary) return record
+  const kept: Record<string, any> = { ...record }
+  for (const field of SUMMARY_FIELDS) if (previous[field] !== undefined && previous[field] !== null) kept[field] = previous[field]
+  return kept as T
+}

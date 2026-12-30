@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { parseLlmsTxt, parseSitemap, robotsSitemaps } from './websiteInventory.ts'
+import { keepPreviousSummary, parseLlmsTxt, parseSitemap, robotsSitemaps } from './websiteInventory.ts'
 import { storedLabRuns, labJobRecords } from './jobHistory.ts'
 import { INVENTORY_RESCAN_JOB, SITEMAP_IMPORT_JOB, inventoryRescanRun } from './batchSteps.ts'
 
@@ -71,4 +71,15 @@ test('inventory rescan runs are their own job: success counts pages crawled with
     ['r5', INVENTORY_RESCAN_JOB, 'success', null, '2026-12-30T00:01:00.000Z', { total: 3, succeeded: 2 }, null],
   ])
   assert.deepEqual(labJobRecords(runs).map(r => [r.status, r.valid]), [['completed', true], ['failed', false], ['failed', false], ['completed', true]], 'running runs are not counted')
+})
+
+test('a rescan without a new summary keeps the previous summary and classification; a new summary replaces it', () => {
+  const previous = { id: 'p', url: 'https://x.test/a', summary: 'Old summary.', topics: ['onboarding'], internalLinkAnchors: ['onboarding videos'], primaryTopic: 'Onboarding', aiModel: 'luna', summarizedAt: '2026-09-11T00:00:00Z', lastChecked: '2026-09-11T00:00:00Z', status: 'active' }
+  const skipped: Record<string, any> = { id: 'p', url: 'https://x.test/a', title: 'A', topics: [], internalLinkAnchors: [], status: 'active', lastChecked: '2026-12-30T00:00:00Z' }
+  const kept = keepPreviousSummary(skipped, previous)
+  assert.deepEqual([kept.summary, kept.topics, kept.internalLinkAnchors, kept.primaryTopic, kept.aiModel, kept.summarizedAt, kept.lastChecked, kept.title], ['Old summary.', ['onboarding'], ['onboarding videos'], 'Onboarding', 'luna', '2026-09-11T00:00:00Z', '2026-12-30T00:00:00Z', 'A'], 'crawl fields are new, summary fields are the old ones')
+  const fresh = { ...skipped, summary: 'New summary.', topics: ['training'] }
+  assert.equal(keepPreviousSummary(fresh, previous), fresh)
+  assert.equal(keepPreviousSummary(skipped, null), skipped)
+  assert.equal(keepPreviousSummary(skipped, { ...previous, summary: '' }).summary, undefined)
 })
