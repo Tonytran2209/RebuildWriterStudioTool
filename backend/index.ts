@@ -1,7 +1,7 @@
 import { isArticleCompleted } from "../src/lib/workflowGuards.ts"
 import { aiApproval, pipelineSettings, rerunPatch, type RerunGate } from "../src/lib/pipeline.ts"
 import {jobFailure, monitoring} from './monitoring.ts';
-import { BATCH_ARTICLE_JOB, CLASSIFY_PLAN_JOB, SITEMAP_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, MEDIA_VIDEO_IMPORT_JOB, MEDIA_PLACE_JOB, MEDIA_SUGGEST_JOB, batchStepLabels, type BatchStepKey, type BatchStepRun } from './batchSteps.ts';
+import { BATCH_ARTICLE_JOB, CLASSIFY_PLAN_JOB, SITEMAP_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, MEDIA_VIDEO_IMPORT_JOB, MEDIA_PLACE_JOB, MEDIA_SUGGEST_JOB, INVENTORY_RESCAN_JOB, inventoryRescanRun, batchStepLabels, type BatchStepKey, type BatchStepRun } from './batchSteps.ts';
 import { CHUNK_MAX_TOKENS, CONTENT_PLAN_CLASSIFIER_VERSION, classifierPrompt, itemsOf, mergeDuplicateTopics, numberedLines, planItemsFromPicks, promptSettingsOf, splitPlanChunks, stableItemId } from './contentPlanClassifier.ts';
 import { normalizeContentPlanSettings, type ContentPlanSettings } from '../shared/contentPlanSettings.ts';
 import { convertStepRunsToTelemetryStages, sendArticleRunTelemetry } from "./telemetry.ts";
@@ -5231,9 +5231,10 @@ function websiteSummaryModel(config: any): { provider: string; id: string } {
 
 /**
  * Crawls one inventory URL. `provided` is the site's own description from llms.txt: it becomes the summary
- * and the AI summary call is skipped for that page.
+ * and the AI summary call is skipped for that page. `freshSummary` (rescan) asks the AI again even when the
+ * page text is unchanged; the new answer replaces the cached one.
  */
-async function processWebsiteInventoryUrl(url: string, summarize = true, provided?: { title?: string; description?: string }) {
+async function processWebsiteInventoryUrl(url: string, summarize = true, provided?: { title?: string; description?: string }, freshSummary = false) {
     let record: any = await scanWebsiteUrlWithRetry(url)
     const extractedContent = String(record.extractedContent ?? "")
     delete record.extractedContent
@@ -5244,7 +5245,7 @@ async function processWebsiteInventoryUrl(url: string, summarize = true, provide
     } else if (record.status !== "broken" && summarize && getAvailableProviders()[summaryModel.provider]) {
       try {
         const cacheKey = `writer:website-summary:${WEBSITE_SUMMARY_VERSION}:${record.contentFingerprint}`
-        const cached = await kvGet<any>(cacheKey)
+        const cached = freshSummary ? null : await kvGet<any>(cacheKey)
         let classified: any
         let model = cached?.model
         if (cached?.summary) {
@@ -5333,7 +5334,17 @@ app.post("/api/website-inventory/scan", async (req, res) => {
   try {
     const url = String(req.body?.url ?? "").trim()
     if (!url) return res.status(400).json({ error: "URL is required." })
-    const record = await processWebsiteInventoryUrl(url, req.body?.aiSummary !== false)
+    const freshSummary = req.body?.freshSummary === true
+    const run = { id: crypto.randomUUID(), status: "running", total: 1, done: 0, failed: 0, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }
+    if (freshSummary) await saveLabRun(inventoryRescanRun(run)).catch(() => undefined)
+    let record: any
+    try {
+      record = await processWebsiteInventoryUrl(url, req.body?.aiSummary !== false, undefined, freshSummary)
+    } catch (error) {
+      if (freshSummary) await saveLabRun(inventoryRescanRun({ ...run, status: "failed", done: 1, failed: 1, updatedAt: new Date().toISOString() })).catch(() => undefined)
+      throw error
+    }
+    if (freshSummary) await saveLabRun(inventoryRescanRun({ ...run, status: "complete", done: 1, failed: record.crawlStatus === "failed" ? 1 : 0, updatedAt: new Date().toISOString() })).catch(() => undefined)
     res.json({ record })
   } catch (error) {
     res
@@ -5349,6 +5360,9 @@ type WebsiteInventoryJob = {
   aiSummary: boolean
   /** Descriptions from the site's llms.txt by URL (sitemap import); used instead of an AI summary. */
   descriptions?: Record<string, { title?: string; description?: string }>
+  /** Rescan of pages already in the inventory: new AI summaries, logged as lab run INVENTORY_RESCAN_JOB. */
+  freshSummary?: boolean
+  startedAt?: string
   total: number
   done: number
   failed: number
@@ -5380,9 +5394,11 @@ async function runWebsiteInventoryJob(jobId: string) {
     let job = await updateWebsiteJob(jobId, (current) => ({
       ...current,
       status: "running",
+      startedAt: current.startedAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       error: undefined,
     }))
+    if (job.freshSummary) await saveLabRun(inventoryRescanRun(job)).catch(() => undefined)
     const completed = new Set(job.completedUrls)
     const remaining = job.urls.filter((url) => !completed.has(url))
     let cursor = 0
@@ -5392,7 +5408,7 @@ async function runWebsiteInventoryJob(jobId: string) {
         const url = remaining[cursor++]
         let record: any
         try {
-          record = await processWebsiteInventoryUrl(url, job.aiSummary, job.descriptions?.[url])
+          record = await processWebsiteInventoryUrl(url, job.aiSummary, job.descriptions?.[url], job.freshSummary)
         } catch (error) {
           record = {
             id: `url-${crypto.createHash("sha256").update(url).digest("hex").slice(0, 16)}`,
@@ -5441,6 +5457,8 @@ async function runWebsiteInventoryJob(jobId: string) {
   } finally {
     activeWebsiteJobs.delete(jobId)
     cancelledWebsiteJobs.delete(jobId)
+    const ended = await kvGet<WebsiteInventoryJob>(`${WEBSITE_JOB_PREFIX}${jobId}`).catch(() => null)
+    if (ended?.freshSummary) await saveLabRun(inventoryRescanRun(ended)).catch(() => undefined)
   }
 }
 
@@ -5463,6 +5481,7 @@ app.post("/api/website-inventory/batches", async (req, res) => {
       status: "queued",
       urls,
       aiSummary: req.body?.aiSummary !== false,
+      ...(req.body?.freshSummary === true ? { freshSummary: true } : {}),
       total: urls.length,
       done: 0,
       failed: 0,

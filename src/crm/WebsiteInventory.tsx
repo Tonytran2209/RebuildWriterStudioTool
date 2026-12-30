@@ -287,9 +287,10 @@ export function PageDetails({ record: listRecord, railwayUrl, canEdit, onChange,
     onChange({ ...record, ...patch })
     try { await updateWebsiteInventoryRecord(record.id, patch, railwayUrl) } catch (error) { onChange(previous); toastErr(error) }
   }
-  const recheck = async () => {
+  // Crawls again and asks the AI for a new summary even when the page text is unchanged.
+  const recheck = async (eventTimeStamp: number) => {
     setBusy(true)
-    try { onChange({ ...(await scanWebsiteUrl(record.url, railwayUrl, true)), id: record.id }) }
+    try { onChange({ ...(await trackHandoff(eventTimeStamp, () => scanWebsiteUrl(record.url, railwayUrl, true, true))), id: record.id }); toast(tr("Đã quét lại và làm mới summary.", "Rechecked; summary refreshed.")) }
     catch (error) { toastErr(error) }
     finally { setBusy(false) }
   }
@@ -322,7 +323,7 @@ export function PageDetails({ record: listRecord, railwayUrl, canEdit, onChange,
     <p style={{ color: "var(--f2)", margin: "4px 0 8px", whiteSpace: "pre-wrap" }}>{record.summary || record.description || <span style={{ color: "var(--f4)" }}>{tr("Chưa có tóm tắt.", "No summary yet.")}</span>}</p>
     {(record.internalLinkAnchors?.length ?? 0) > 0 && <div style={{ display: "flex", gap: 4, flexWrap: "wrap", marginBottom: 8 }}>{record.internalLinkAnchors!.map((anchor) => <span key={anchor} className="tag t-blue">{anchor}</span>)}</div>}
     <div style={{ display: "flex", gap: 6, marginTop: 14 }}>
-      <button className="btn" disabled={busy} onClick={() => void recheck()}><I n={busy ? "loader-2" : "refresh"} />{tr("Quét lại", "Recheck")}</button>
+      <button className="btn" disabled={busy} onClick={(event) => void recheck(event.timeStamp)}><I n={busy ? "loader-2" : "refresh"} />{busy ? tr("Đang quét lại…", "Rechecking…") : tr("Quét lại & làm mới summary", "Recheck & refresh summary")}</button>
       {canEdit && <button className="btn" style={{ marginLeft: "auto", color: "var(--danger)" }} disabled={busy} onClick={() => void remove()}><I n="trash" />{tr("Xoá", "Delete")}</button>}
     </div>
   </>

@@ -350,10 +350,12 @@ export async function scanWebsiteUrl(
   url: string,
   railwayUrl?: string,
   aiSummary = true,
+  /** Ask the AI for a new summary even when the page text is unchanged (logged as "Quét lại Website Inventory"). */
+  freshSummary = false,
 ): Promise<import("../types").WebsiteContentRecord> {
   const result = await railwayRequest<{
     record: import("../types").WebsiteContentRecord
-  }>("/api/website-inventory/scan", jsonRequest("POST", { url, aiSummary }), railwayUrl)
+  }>("/api/website-inventory/scan", jsonRequest("POST", { url, aiSummary, freshSummary }), railwayUrl)
   return result.record
 }
 
@@ -374,10 +376,11 @@ export async function startWebsiteInventoryBatch(
   urls: string[],
   railwayUrl?: string,
   aiSummary = true,
+  freshSummary = false,
 ): Promise<WebsiteInventoryBatchJob> {
   const result = await railwayRequest<{ job: WebsiteInventoryBatchJob }>(
     "/api/website-inventory/batches",
-    jsonRequest("POST", { urls, aiSummary }),
+    jsonRequest("POST", { urls, aiSummary, freshSummary }),
     railwayUrl,
   )
   return result.job

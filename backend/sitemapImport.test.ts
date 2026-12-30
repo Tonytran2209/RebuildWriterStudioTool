@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parseLlmsTxt, parseSitemap, robotsSitemaps } from './websiteInventory.ts'
 import { storedLabRuns, labJobRecords } from './jobHistory.ts'
-import { SITEMAP_IMPORT_JOB } from './batchSteps.ts'
+import { INVENTORY_RESCAN_JOB, SITEMAP_IMPORT_JOB, inventoryRescanRun } from './batchSteps.ts'
 
 test('sitemap: page URLs from a urlset, child sitemaps from an index, CDATA and entities decoded', () => {
   const urlset = `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -52,4 +52,23 @@ test('inventory table list drops the heavy text and keeps whether a summary exis
   assert.equal(inventoryListRecord({ id: 'p2', url: 'u' }).hasSummary, false)
   assert.equal(inventoryListRecord({ id: 'p3', url: 'u', summarizedAt: 'x' }).hasSummary, true, 'a list row from the light columns has summarized_at, not the text')
   for (const column of ['summary', 'key_claims', 'internal_link_anchors', 'description']) assert.ok(!INVENTORY_LIST_COLUMNS.split(', ').includes(column))
+})
+
+test('inventory rescan runs are their own job: success counts pages crawled without error, failure and cancel keep a code, running, missing start', () => {
+  const base = { id: 'r1', total: 3, done: 3, failed: 1, startedAt: '2026-12-30T00:00:00Z', updatedAt: '2026-12-30T00:01:00Z' }
+  const runs = storedLabRuns([
+    inventoryRescanRun({ ...base, status: 'complete' }),
+    inventoryRescanRun({ ...base, id: 'r2', status: 'failed', done: 1, failed: 0 }),
+    inventoryRescanRun({ ...base, id: 'r3', status: 'running', done: 0, failed: 0 }),
+    inventoryRescanRun({ ...base, id: 'r4', status: 'cancelled', done: 2, failed: 0 }),
+    inventoryRescanRun({ ...base, id: 'r5', status: 'complete', startedAt: undefined }),
+  ])
+  assert.deepEqual(runs.map(r => [r.runId, r.job, r.status, r.startedAt, r.endedAt, r.items ?? null, r.error ?? null]), [
+    ['r1', INVENTORY_RESCAN_JOB, 'success', '2026-12-30T00:00:00.000Z', '2026-12-30T00:01:00.000Z', { total: 3, succeeded: 2 }, null],
+    ['r2', INVENTORY_RESCAN_JOB, 'failed', '2026-12-30T00:00:00.000Z', '2026-12-30T00:01:00.000Z', { total: 3, succeeded: 1 }, 'INVENTORY_RESCAN_FAILED'],
+    ['r3', INVENTORY_RESCAN_JOB, 'running', '2026-12-30T00:00:00.000Z', null, { total: 3, succeeded: 0 }, null],
+    ['r4', INVENTORY_RESCAN_JOB, 'failed', '2026-12-30T00:00:00.000Z', '2026-12-30T00:01:00.000Z', { total: 3, succeeded: 2 }, 'CANCELLED'],
+    ['r5', INVENTORY_RESCAN_JOB, 'success', null, '2026-12-30T00:01:00.000Z', { total: 3, succeeded: 2 }, null],
+  ])
+  assert.deepEqual(labJobRecords(runs).map(r => [r.status, r.valid]), [['completed', true], ['failed', false], ['failed', false], ['completed', true]], 'running runs are not counted')
 })

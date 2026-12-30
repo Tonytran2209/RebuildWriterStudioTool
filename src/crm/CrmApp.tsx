@@ -458,6 +458,7 @@ function TableView({ ctx, o, rows, fields, sort, sortBy, onFoot }: { ctx: Ctx; o
   const pickable = rows.filter(canPick)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [deleting, setDeleting] = useState(false)
+  const [rescanning, setRescanning] = useState(false)
   // Long tables (Website Inventory can hold 2000 pages) draw the first rows and add more on request.
   const [limit, setLimit] = useState(ROW_PAGE)
   const chosen = selectable ? pickable.filter(r => picked.has(r.id)) : []
@@ -477,6 +478,20 @@ function TableView({ ctx, o, rows, fields, sort, sortBy, onFoot }: { ctx: Ctx; o
       if (ctx.panel?.kind === "doc" && result.deletedIds.includes(ctx.panel.id)) ctx.setPanel(null)
       toast(tr(`Đã xoá ${result.deletedIds.length} tài liệu`, `Deleted ${result.deletedIds.length} document(s)`))
     } catch (err) { toastErr(err) }
+  }
+  // Website Inventory: crawl the chosen pages again with new AI summaries (same batch job and progress bar as "Recheck all").
+  const rescanPages = async (eventTimeStamp: number, pages: WebsiteContentRecord[]) => {
+    if (ctx.inventoryScan.running) return toast(tr("Đang có lượt quét khác chạy, đợi xong rồi thử lại.", "Another scan is running; try again when it finishes."))
+    setRescanning(true)
+    try {
+      const job = await trackHandoff(eventTimeStamp, () => db.startWebsiteInventoryBatch(pages.map(p => p.url), ctx.config.railwayUrl, true, true))
+      const ids = new Set(pages.map(p => p.id))
+      ctx.setInventory(ctx.inventory.map(p => ids.has(p.id) ? { ...p, crawlStatus: "queued" as const } : p))
+      ctx.inventoryScan.start(job.id)
+      setPicked(new Set())
+      toast(tr(`Đang quét lại ${pages.length} trang và làm mới summary. Bảng tự cập nhật.`, `Rechecking ${pages.length} page(s) with new summaries. The table updates itself.`))
+    } catch (err) { toastErr(err) }
+    finally { setRescanning(false) }
   }
   const deletePages = async (pages: WebsiteContentRecord[]) => {
     const names = pages.slice(0, 8).map(p => `• ${p.url}`).join("\n") + (pages.length > 8 ? `\n• … ${pages.length - 8} ${tr("trang khác", "more")}` : "")
@@ -513,6 +528,7 @@ function TableView({ ctx, o, rows, fields, sort, sortBy, onFoot }: { ctx: Ctx; o
     {chosen.length > 0 && <div className="bulk-bar" role="region" aria-label={tr("Thao tác hàng loạt", "Bulk actions")}>
       <b>{chosen.length}</b> {tr("đã chọn", "selected")}
       <button className="btn" onClick={() => setPicked(new Set())}>{tr("Bỏ chọn", "Clear")}</button>
+      {o === "website" && <button className="btn" disabled={rescanning || ctx.inventoryScan.running} onClick={e => void rescanPages(e.timeStamp, chosen)}><I n={rescanning ? "loader-2" : "refresh"} />{tr(`Quét lại & làm mới summary (${chosen.length})`, `Recheck & refresh summary (${chosen.length})`)}</button>}
       <button className="btn danger" disabled={deleting} onClick={() => void removeChosen()}><I n={deleting ? "loader-2" : "trash"} />{o === "website" ? tr(`Xoá ${chosen.length} trang`, `Remove ${chosen.length} page${chosen.length > 1 ? "s" : ""}`) : o === "storage" ? tr(`Xoá ${chosen.length} tài liệu`, `Delete ${chosen.length} document${chosen.length > 1 ? "s" : ""}`) : o === "batches" ? tr(`Xoá ${chosen.length} batch`, `Delete ${chosen.length} batch${chosen.length > 1 ? "es" : ""}`) : tr(`Xoá ${chosen.length} bài`, `Delete ${chosen.length} article${chosen.length > 1 ? "s" : ""}`)}</button>
     </div>}
     <div className="tbl-wrap"><table className="tbl">
