@@ -523,7 +523,7 @@ export async function approveMediaItems(ids: string[], approved: boolean, railwa
   return (await railwayRequest<{ items: MediaItem[] }>("/api/media-library/approve", jsonRequest("POST", { ids, approved }), railwayUrl)).items
 }
 /** AI picks media for one article's saved draft; returns the proposed draft (saved by the caller like a hand edit). */
-export async function proposeArticleMedia(articleId: string, railwayUrl?: string): Promise<{ draft: string; slots: number; placed: Array<{ heading: string; mediaId: string; url: string }> }> {
+export async function proposeArticleMedia(articleId: string, railwayUrl?: string): Promise<{ draft: string; slots: number; placed: Array<{ heading: string; mediaId: string; url: string }>; max?: number; full?: boolean }> {
   return railwayRequest(`/api/articles/${encodeURIComponent(articleId)}/media-placement`, { method: "POST" }, railwayUrl)
 }
 /** AI suggestions under each heading of this draft (up to two media per section, best first). */

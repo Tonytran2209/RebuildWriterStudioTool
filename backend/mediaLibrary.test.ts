@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { verifiedMediaSuggestions, mediaSuggestionsPrompt, applyMediaPlacements, mediaSlots, mediaSlotsPrompt, sanitizeWordPressItem, draftSections, draftWithoutMedia, insertMedia, mediaMarkdown, mergeMedia, parseMediaLine, parseWordPressMediaExport, rankMedia, removeMedia, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts'
+import { verifiedMediaSuggestions, mediaSuggestionsPrompt, applyMediaPlacements, mediaRoom, mediaSlots, mediaSlotsPrompt, sanitizeWordPressItem, draftSections, draftWithoutMedia, insertMedia, mediaMarkdown, mergeMedia, parseMediaLine, parseWordPressMediaExport, rankMedia, removeMedia, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts'
 import { markdownToHtml } from '../src/lib/draftExport.ts'
 import { labJobRecords, storedLabRuns } from './jobHistory.ts'
 import { MEDIA_SUGGEST_JOB, MEDIA_PLACE_JOB, MEDIA_VIDEO_IMPORT_JOB, MEDIA_WP_IMPORT_JOB, batchStepLabels, labProfile } from './batchSteps.ts'
@@ -52,6 +52,12 @@ test('merge keeps review and edits of known media; ranking uses shared words and
   ]
   assert.deepEqual(rankMedia(library, 'How a patient storyboard works').map(i => i.url), ['https://youtu.be/v', 'https://x.test/story.jpg'])
   assert.deepEqual(rankMedia(library, 'patient storyboard', 3, new Set(['https://youtu.be/v'])).map(i => i.url), ['https://x.test/story.jpg'])
+  // A word most items share (video) counts less than a rare one (onboarding), even when the common item matches more often.
+  const studio = [
+    ...Array.from({ length: 8 }, (_, i) => item({ url: `https://x.test/v${i}.jpg`, title: `Explainer video ${i}`, alt: 'explainer video' })),
+    item({ url: 'https://x.test/onboard.jpg', title: 'Employee onboarding', alt: 'onboarding training' }),
+  ]
+  assert.equal(rankMedia(studio, 'Explainer video for employee onboarding', 1)[0].url, 'https://x.test/onboard.jpg')
 })
 
 test('media paragraphs: inserted after the section intro, rendered for WordPress, kept out of QC text, removable', () => {
@@ -125,7 +131,10 @@ test('automatic placement: candidates per H1/H2 only, images need alt, AI picks 
   assert.deepEqual(result.placed.map(p => p.mediaId), ['vid', 'hero'])
   assert.deepEqual(draftSections(result.draft).map(s => s.media.length), [1, 1, 0, 0, 1])
   assert.match(result.draft, /How animation helps patients\.\n\n!\[Animated patient explainer\]\(https:\/\/x\.test\/hero\.jpg\)\n\n## Storyboard Stage\n\nThe storyboard fixes each frame\.\n\nhttps:\/\/www\.youtube\.com\/watch\?v=dQw4w9WgXcQ\n\n### Detail/)
-  assert.equal(applyMediaPlacements(draft, slots, [{ section: slots[1].index, mediaId: 'vid' }, { section: slots[0].index, mediaId: 'hero' }], 1).placed.length, 1, 'the max is kept')
+  // The draft already holds one image (Team Photo Day), so a max of 2 leaves room for one more and a max of 1 for none.
+  assert.equal(applyMediaPlacements(draft, slots, [{ section: slots[1].index, mediaId: 'vid' }, { section: slots[0].index, mediaId: 'hero' }], 2).placed.length, 1, 'the max counts media already in the article')
+  assert.equal(applyMediaPlacements(draft, slots, [{ section: slots[1].index, mediaId: 'vid' }], 1).placed.length, 0)
+  assert.deepEqual([mediaRoom(draft, 4), mediaRoom(draft, 1), mediaRoom(result.draft, 3)], [3, 0, 0])
   assert.equal(applyMediaPlacements(draft, slots, 'not an array', 4).draft, draft)
   assert.equal(draftWithoutMedia(result.draft), draftWithoutMedia(draft), 'QC sees the same text before and after placement')
 })

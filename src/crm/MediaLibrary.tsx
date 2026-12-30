@@ -245,7 +245,8 @@ export function ArticleMediaPanel({ articleId, draft, canEdit, onSaveDraft }: { 
     setBusy(true)
     try {
       const result = await trackHandoff(eventTimeStamp, () => proposeArticleMedia(articleId))
-      if (!result.slots) toast(tr("Không có heading nào có media phù hợp trong thư viện.", "No heading has matching media in the library."))
+      if (result.full) toast(tr(`Bài đã có đủ ${result.max} media (Settings › G3 › Số media tối đa mỗi bài).`, `The article already has ${result.max} media (Settings › G3 › Max media per article).`))
+      else if (!result.slots) toast(tr("Không có heading nào có media phù hợp trong thư viện.", "No heading has matching media in the library."))
       else if (!result.placed.length) toast(tr("AI không thấy media nào đủ khớp để chèn.", "AI found no media close enough to insert."))
       else if (await onSaveDraft(result.draft)) toast(tr(`Đã chèn ${result.placed.length} media.`, `${result.placed.length} media inserted.`))
     } catch (error) { toastErr(error) }

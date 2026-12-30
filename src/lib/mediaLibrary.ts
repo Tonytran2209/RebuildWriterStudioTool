@@ -149,18 +149,32 @@ const termsOf = (item: MediaItem) => {
   return own
 }
 
+// How much each word counts in one library: a word few items share (onboarding) outweighs one most items share (video).
+const libraryWeights = new WeakMap<MediaItem[], Map<string, number>>()
+function wordWeights(items: MediaItem[]) {
+  let weights = libraryWeights.get(items)
+  if (!weights) {
+    const seen = new Map<string, number>()
+    for (const item of items) for (const word of termsOf(item)) seen.set(word, (seen.get(word) ?? 0) + 1)
+    libraryWeights.set(items, weights = new Map([...seen].map(([word, count]) => [word, Math.log(1 + items.length / count)])))
+  }
+  return weights
+}
+
 /**
- * Approved media ranked for one section: shared words between the section text (heading, keywords) and the
- * media's title, alt, caption, description and topics. Only media with at least one shared word is returned.
+ * Approved media ranked for one section: words shared between the section text (heading, keywords) and the
+ * media's title, alt, caption, description and topics, rare words of the library counting more. Only media with at
+ * least one shared word is returned.
  */
 export function rankMedia(items: MediaItem[], text: string, limit = 3, exclude: Set<string> = new Set()) {
   const wanted = terms(text)
+  const weights = wordWeights(items)
   return items
     .filter(item => item.approved && !exclude.has(item.url))
     .map(item => {
       const own = termsOf(item)
       let score = 0
-      for (const word of wanted) if (own.has(word)) score++
+      for (const word of wanted) if (own.has(word)) score += weights.get(word) ?? 0
       return { item, score }
     })
     .filter(entry => entry.score > 0)
@@ -267,12 +281,18 @@ export const mediaPlacementJsonSchema: Record<string, unknown> = {
   properties: { placements: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['section', 'mediaId'], properties: { section: { type: 'integer' }, mediaId: { type: 'string' } } } } },
 }
 
-/** Applies the picks the code can verify (listed section, listed candidate, one per section, no repeat, at most `max`). */
+/** How many media the article can still take: `max` counts media already in the draft, placed by hand or earlier. */
+export function mediaRoom(draft: string, max: number) {
+  return Math.max(0, max - draftSections(draft).reduce((sum, section) => sum + section.media.length, 0))
+}
+
+/** Applies the picks the code can verify (listed section, listed candidate, one per section, no repeat, article total at most `max`). */
 export function applyMediaPlacements(draft: string, slots: MediaSlot[], picks: unknown, max: number) {
   const chosen: Array<{ slot: MediaSlot; item: MediaItem }> = []
   const used = new Set<string>()
+  const room = mediaRoom(draft, max)
   for (const pick of Array.isArray(picks) ? picks : []) {
-    if (chosen.length >= max) break
+    if (chosen.length >= room) break
     const slot = slots.find(entry => entry.index === Number((pick as any)?.section))
     const item = slot?.candidates.find(candidate => candidate.id === String((pick as any)?.mediaId ?? ''))
     if (!slot || !item || used.has(item.url) || chosen.some(entry => entry.slot === slot)) continue

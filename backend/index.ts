@@ -6,7 +6,7 @@ import { CHUNK_MAX_TOKENS, CONTENT_PLAN_CLASSIFIER_VERSION, classifierPrompt, it
 import { normalizeContentPlanSettings, type ContentPlanSettings } from '../shared/contentPlanSettings.ts';
 import { convertStepRunsToTelemetryStages, sendArticleRunTelemetry } from "./telemetry.ts";
 import { outlineReviewInstruction } from '../src/lib/outlineQuality.ts';
-import { applyMediaPlacements, mediaId, mediaPlacementJsonSchema, mediaSlots, mediaSlotsPrompt, mediaSuggestionsJsonSchema, mediaSuggestionsPrompt, verifiedMediaSuggestions, mergeMedia, oembedEndpoint, parseWordPressMediaExport, sanitizeWordPressItem, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts';
+import { applyMediaPlacements, mediaId, mediaRoom, mediaPlacementJsonSchema, mediaSlots, mediaSlotsPrompt, mediaSuggestionsJsonSchema, mediaSuggestionsPrompt, verifiedMediaSuggestions, mergeMedia, oembedEndpoint, parseWordPressMediaExport, sanitizeWordPressItem, videoFromUrl, type MediaItem } from '../src/lib/mediaLibrary.ts';
 import { readOutlineStructures, resolveOutlineSelection, outlineSelectionUpdates, outlineStructurePrompt, validateOutlineStructure, buildOutlineTask, normalizeHeadingLevels, outlineWordTarget, sectionTargetWords, isParentSection, unsupportedHeadingClaims, headingClaimErrors, HEADING_CLAIM_RULE } from '../shared/outlineStructures.ts';
 import "dotenv/config"
 import { authProvider, AuthService, AuthError } from "./authService.ts"
@@ -5716,10 +5716,12 @@ app.delete("/api/media-library/:id", async (req, res) => {
  * `onStart` runs only when there is something to choose, so an article with no candidate records no step or call.
  */
 async function placeArticleMedia(article: any, draft: string, max: number, onStart?: () => Promise<void>) {
-  const slots = mediaSlots(draft, await loadMediaLibrary(), [primaryKeyword(article), article.keywords].filter(Boolean).join(" "))
+  // The max is per article: media already in the draft count, and a full article makes no AI call.
+  const room = mediaRoom(draft, max)
+  const slots = room ? mediaSlots(draft, await loadMediaLibrary(), [primaryKeyword(article), article.keywords].filter(Boolean).join(" ")) : []
   if (!slots.length) return { draft, slots: 0, placed: [] as Array<{ heading: string; mediaId: string; url: string }>, response: null as any }
   await onStart?.()
-  const response = await runBatchModel(article, 4, mediaSlotsPrompt(slots, max), true, 3000, mediaPlacementJsonSchema, "recovery", { skipDocumentContext: true, modelTask: "review", requireCompleteJson: true, withoutWorkflowRules: true })
+  const response = await runBatchModel(article, 4, mediaSlotsPrompt(slots, room), true, 3000, mediaPlacementJsonSchema, "recovery", { skipDocumentContext: true, modelTask: "review", requireCompleteJson: true, withoutWorkflowRules: true })
   const result = applyMediaPlacements(draft, slots, parseJsonObject(response.content)?.placements, max)
   return { draft: result.draft, slots: slots.length, placed: result.placed, response }
 }
@@ -5771,7 +5773,7 @@ app.post("/api/articles/:id/media-placement", async (req, res) => {
       await saveArticleCheckpoint(article, { aiUsageByStep: { ...article.aiUsageByStep, 4: [...(article.aiUsageByStep?.[4] ?? []), batchUsage(4, result.response.provider ?? "unknown", result.response)].slice(-50) } })
       await saveLabRun(run = { ...run, status: "success", endedAt: new Date().toISOString(), items: { total: result.slots, succeeded: result.placed.length } })
     }
-    res.json({ draft: result.draft, slots: result.slots, placed: result.placed })
+    res.json({ draft: result.draft, slots: result.slots, placed: result.placed, max, full: !mediaRoom(article.draft, max) })
   } catch (error) {
     if (run?.status === "running") await saveLabRun({ ...run, status: "failed", endedAt: new Date().toISOString(), error: isDatabaseError(error) ? "DATABASE_ERROR" : "MEDIA_PICK_FAILED" })
     res.status(422).json({ error: error instanceof Error ? error.message : String(error) })
